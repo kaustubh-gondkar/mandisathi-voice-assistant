@@ -39,6 +39,8 @@ class AgmarknetClient:
             )
         )
         self.sleep = sleep
+        self.cache_hits = 0
+        self.cache_misses = 0
 
     async def _fetch(self, district: str, commodity: str | None) -> list[Any]:
         params: dict[str, str | int] = {
@@ -108,14 +110,26 @@ class AgmarknetClient:
                 result.append(record)
         return result
 
+    def cache_stats(self) -> dict[str, int | float]:
+        """Expose current TTL cache capacity and request counters."""
+        return {
+            "size": len(self.cache),
+            "max_size": self.cache.maxsize,
+            "ttl_seconds": self.cache.ttl,
+            "hits": self.cache_hits,
+            "misses": self.cache_misses,
+        }
+
     async def fetch_records(self, district: str, commodity: str) -> list[MandiRecord]:
         """Fetch matching rows; retry district-only if a filtered query has none."""
         district = normalize_district(district)
         commodity = normalize_commodity(commodity)
         key = (district.casefold(), commodity.casefold())
         if key in self.cache:
+            self.cache_hits += 1
             return list(self.cache[key])
 
+        self.cache_misses += 1
         rows = await self._fetch(district, commodity)
         records = self._normalize_rows(rows, district, commodity)
         if not records:

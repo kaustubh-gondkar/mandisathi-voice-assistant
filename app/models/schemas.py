@@ -73,8 +73,24 @@ class MandiComparison(BaseModel):
     modal_price_per_kg: float  # modal_price / 100
 
 
+class QueryRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    text: str = Field(min_length=1)
+    include_audio: bool = True
+
+
+class TTSRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    text: str = Field(min_length=1)
+    language: Literal["hi", "mr", "en"] = "en"
+
+
 class QueryResponse(BaseModel):
-    status: Literal["ok", "no_arrivals"]
+    status: Literal["ok", "no_arrivals", "needs_clarification"]
     query: ParsedQuery
     comparison: MandiComparison | None = None
     message: str | None = None
+    audio_base64: str | None = None
+    audio_error: str | None = None
