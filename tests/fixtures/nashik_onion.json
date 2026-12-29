@@ -1,0 +1,46 @@
+{
+  "created": 4,
+  "count": 4,
+  "records": [
+    {
+      "state": "Maharashtra ",
+      "district": " Nashik ",
+      "market": " APMC Kalvan ",
+      "commodity": " Onion ",
+      "arrival_date": "29/12/2026",
+      "min_price": "1100",
+      "max_price": "1900",
+      "modal_price": "1501"
+    },
+    {
+      "state": " Maharashtra",
+      "district": "Nashik ",
+      "market": "APMC Devala ",
+      "commodity": "Onion ",
+      "arrival_date": "29/12/2026",
+      "min_price": "1300",
+      "max_price": "2100",
+      "modal_price": "1800"
+    },
+    {
+      "state": "Maharashtra",
+      "district": " Nasik",
+      "market": " Pimpalgaon Baswant ",
+      "commodity": " Onion",
+      "arrival_date": "29/12/2026",
+      "min_price": "1200",
+      "max_price": "2000",
+      "modal_price": "1700"
+    },
+    {
+      "state": "Maharashtra ",
+      "district": " Nasik ",
+      "market": "APMC Nasik ",
+      "commodity": "Onion",
+      "arrival_date": "29/12/2026",
+      "min_price": "1000",
+      "max_price": "1900",
+      "modal_price": "1600"
+    }
+  ]
+}
