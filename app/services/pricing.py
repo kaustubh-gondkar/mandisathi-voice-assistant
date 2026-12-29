@@ -37,9 +37,9 @@ def compare_prices(query: ParsedQuery, records: Iterable[MandiRecord]) -> QueryR
     ]
     if not relevant:
         return QueryResponse(
-            status="no_arrivals",
+            status="no_data",
             query=query,
-            message=localized_message("no_arrivals", query.reply_language),
+            message=localized_message("no_data", query.reply_language),
         )
 
     best = max(relevant, key=lambda record: record.modal_price)

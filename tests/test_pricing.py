@@ -66,7 +66,7 @@ def test_no_arrivals_when_crop_or_district_missing(onion_records: list[MandiReco
         result = compare_prices(
             ParsedQuery(district=district, commodity=commodity), onion_records
         )
-        assert result.status == "no_arrivals"
+        assert result.status == "no_data"
         assert result.comparison is None
         assert "No arrivals" in result.message
 
@@ -123,7 +123,7 @@ def test_devanagari_state_and_query_schema_canonicalize() -> None:
 
 
 @pytest.mark.parametrize("language,expected", [
-    ("en", "No arrivals reported"), ("hi", "आवक दर्ज नहीं"), ("mr", "आवक नोंदवली गेली नाही")
+    ("en", "No arrivals were reported"), ("hi", "आवक दर्ज नहीं"), ("mr", "आवक नोंदवली गेली नाही")
 ])
 def test_no_arrivals_localized(language: str, expected: str) -> None:
     query = ParsedQuery(commodity_raw="कांद्याचा", district="नाशिक", reply_language=language)

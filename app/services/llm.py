@@ -5,8 +5,9 @@ import re
 from openai import AsyncOpenAI
 
 from app.core.config import Settings
+from app.core.exceptions import LLMServiceError
 from app.models.schemas import MandiComparison, ParsedQuery
-from app.services.normalizer import normalize_district
+from app.services.normalizer import district_is_mentioned, normalize_district
 
 
 _INTENT_INSTRUCTIONS = """Extract a mandi price request into a JSON object with exactly these keys:
@@ -100,20 +101,33 @@ class LLMService:
         instructions = _INTENT_INSTRUCTIONS
         if language_hint:
             instructions += f"\nUI language hint: {language_hint}. Use it when the text is ambiguous."
-        completion = await self.client.chat.completions.create(
-            model=self.settings.openrouter_model,
-            response_format={"type": "json_object"},
-            messages=[
-                {"role": "system", "content": instructions},
-                {"role": "user", "content": user_text},
-            ],
-        )
+        try:
+            completion = await self.client.chat.completions.create(
+                model=self.settings.openrouter_model,
+                response_format={"type": "json_object"},
+                messages=[
+                    {"role": "system", "content": instructions},
+                    {"role": "user", "content": user_text},
+                ],
+            )
+        except Exception as exc:
+            raise LLMServiceError("Intent provider request failed") from exc
         content = completion.choices[0].message.content
         if not isinstance(content, str) or not content.strip():
             raise ValueError("OpenRouter returned an empty intent")
 
         query = ParsedQuery.model_validate_json(content)
         query.reply_language = select_language(user_text, query.reply_language, language_hint)
+        if query.district and not district_is_mentioned(user_text, query.district):
+            # Do not use a location the model inferred but the farmer did not say.
+            query = query.model_copy(
+                update={
+                    "district": None,
+                    "state": None,
+                    "market_hint": None,
+                    "needs_clarification": True,
+                }
+            )
         if query.district:
             district = normalize_district(query.district)
             state = query.state or (
@@ -129,13 +143,16 @@ class LLMService:
         language = _LANGUAGE_NAMES[query.reply_language]
         instructions = _REPLY_INSTRUCTIONS.format(language=language)
         for attempt in range(2):
-            completion = await self.client.chat.completions.create(
-                model=self.settings.openrouter_model,
-                messages=[
-                    {"role": "system", "content": instructions},
-                    {"role": "user", "content": comparison.model_dump_json()},
-                ],
-            )
+            try:
+                completion = await self.client.chat.completions.create(
+                    model=self.settings.openrouter_model,
+                    messages=[
+                        {"role": "system", "content": instructions},
+                        {"role": "user", "content": comparison.model_dump_json()},
+                    ],
+                )
+            except Exception as exc:
+                raise LLMServiceError("Voice provider request failed") from exc
             content = completion.choices[0].message.content
             if not isinstance(content, str) or not content.strip():
                 raise ValueError("OpenRouter returned an empty voice reply")

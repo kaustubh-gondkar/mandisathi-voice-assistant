@@ -31,7 +31,12 @@ class QueryService:
             result = QueryResponse(
                 status="needs_clarification",
                 query=query,
-                message=localized_message("needs_clarification", query.reply_language),
+                message=localized_message(
+                    "needs_location"
+                    if query.commodity and not query.district
+                    else "needs_clarification",
+                    query.reply_language,
+                ),
             )
         else:
             try:
@@ -47,6 +52,7 @@ class QueryService:
                 audio = await self.tts.synthesize(result.message, query.reply_language)
                 result.audio_base64 = base64.b64encode(audio).decode("ascii")
             except TTSGenerationError:
-                logger.warning("Speech synthesis unavailable for query", exc_info=True)
+                # Avoid logging third-party exception details, which may contain secrets.
+                logger.warning("Speech synthesis unavailable for query")
                 result.audio_error = localized_message("audio_unavailable", query.reply_language)
         return result

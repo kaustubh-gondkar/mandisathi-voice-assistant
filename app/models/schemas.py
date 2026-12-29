@@ -106,7 +106,7 @@ class TTSRequest(BaseModel):
 
 
 class QueryResponse(BaseModel):
-    status: Literal["ok", "no_arrivals", "needs_clarification"]
+    status: Literal["ok", "no_data", "needs_clarification"]
     query: ParsedQuery
     comparison: MandiComparison | None = None
     message: str | None = None

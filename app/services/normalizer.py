@@ -1,6 +1,8 @@
 """Hindi, Marathi, Hinglish and English market-name normalization."""
 
+import re
 import unicodedata
+from difflib import SequenceMatcher
 
 
 # Agmarknet commodity labels are retained verbatim for filtered API requests.
@@ -30,6 +32,7 @@ _COMMODITY_ALIASES: dict[str, tuple[str, ...]] = {
     "Sugarcane": ("ganna", "oos", "गन्ना", "ऊस"),
     "Mustard": ("sarson", "mohri", "सरसों", "मोहरी"),
     "Coriander(Leaves)": ("dhaniya", "kothimbir", "धनिया", "कोथिंबीर", "coriander"),
+    "Cucumber": ("kheera", "khira", "खीरा", "Cucumbar"),
 }
 
 _STATE_ALIASES: dict[str, tuple[str, ...]] = {
@@ -75,9 +78,46 @@ def normalize_commodity(name: str) -> str:
     return _COMMODITIES.get(_key(name), name.strip())
 
 
+def commodity_matches(candidate: str, requested: str) -> bool:
+    """Match Agmarknet's inconsistent crop labels against a requested commodity.
+
+    Exact known aliases are preferred. A conservative typo match on a one-word
+    commodity handles labels such as ``Cucumbar(Kheera)`` without treating any
+    multi-word crop that happens to share a token as the requested crop.
+    """
+    target = normalize_commodity(requested)
+    target_key = _key(target)
+    candidate_key = _key(candidate)
+    if not target_key or not candidate_key:
+        return False
+
+    if _key(normalize_commodity(candidate)) == target_key:
+        return True
+
+    # Parenthetical Agmarknet alternatives often contain the exact local name.
+    alternatives = re.findall(r"\(([^()]*)\)", candidate)
+    if any(_key(normalize_commodity(token)) == target_key for token in alternatives):
+        return True
+
+    target_words = target_key.split()
+    if len(target_words) == 1:
+        primary_word = candidate_key.split()[0]
+        return SequenceMatcher(None, target_words[0], primary_word).ratio() >= 0.82
+
+    return SequenceMatcher(None, target_key.replace(" ", ""), candidate_key.replace(" ", "")).ratio() >= 0.9
+
+
 def normalize_district(name: str) -> str:
     """Resolve historical/local district spellings to a shared query label."""
     return _DISTRICTS.get(_key(name), name.strip())
+
+
+def district_is_mentioned(text: str, district: str) -> bool:
+    """Check that an extracted district (or a known spelling) occurs in the query."""
+    canonical = normalize_district(district)
+    variants = (canonical, *_DISTRICT_ALIASES.get(canonical, ()))
+    folded_text = _key(text)
+    return any(_key(variant) in folded_text for variant in variants)
 
 
 def normalize_state(name: str) -> str:

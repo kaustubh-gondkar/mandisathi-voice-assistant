@@ -149,12 +149,34 @@ async def test_missing_commodity_or_location_requires_clarification(
             }
         ),
     )
-    query = await service.extract_intent("pyaaz ka bhav kya hai?")
+    text = "pyaaz ka bhav kya hai?" if district is None else "Onion price in Nashik?"
+    query = await service.extract_intent(text)
 
     assert query.needs_clarification is True
     assert query.district == district
     with pytest.raises(ValueError, match="commodity and district"):
         compare_prices(query, [])
+
+
+async def test_extracted_district_must_be_present_in_user_query(
+    service: LLMService, client: MagicMock
+) -> None:
+    respond(
+        client,
+        json.dumps(
+            {
+                "commodity_raw": "pyaaz",
+                "district": "Nashik",
+                "state": "Maharashtra",
+                "market_hint": None,
+                "reply_language": "hi",
+            }
+        ),
+    )
+    query = await service.extract_intent("pyaaz ka bhav kya hai?")
+
+    assert query.district is None
+    assert query.needs_clarification is True
 
 
 def test_client_uses_openrouter_settings() -> None:

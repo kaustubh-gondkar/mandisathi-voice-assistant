@@ -9,6 +9,10 @@ class AgmarknetError(MandiAssistantError):
     """Agmarknet returned an invalid response or could not be reached."""
 
 
+class LLMServiceError(MandiAssistantError):
+    """The language provider failed; provider details must not reach clients or logs."""
+
+
 class QueryAgmarknetError(AgmarknetError):
     """A market failure with the already-selected reply language."""
 

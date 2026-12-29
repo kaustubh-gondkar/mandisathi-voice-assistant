@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api.routes import router
 from app.core.config import Settings
-from app.core.exceptions import AgmarknetError, QueryAgmarknetError
+from app.core.exceptions import AgmarknetError, LLMServiceError, QueryAgmarknetError
 from app.core.logging import RequestIDMiddleware
 from app.services.agmarknet import AgmarknetClient
 from app.services.llm import LLMService
@@ -46,6 +46,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         else:
             detail = str(exc)
         return JSONResponse(status_code=502, content={"detail": detail})
+
+    @application.exception_handler(LLMServiceError)
+    async def llm_error(request: Request, exc: LLMServiceError) -> JSONResponse:
+        return JSONResponse(
+            status_code=502,
+            content={"detail": "Language service is unavailable. Please try again later."},
+        )
 
     @application.exception_handler(TTSGenerationError)
     async def tts_error(request: Request, exc: TTSGenerationError) -> JSONResponse:

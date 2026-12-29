@@ -27,7 +27,12 @@ REPLY = "Onions in Kalvan are 1501 rupees per quintal and 15.01 per kg."
 
 @pytest.fixture
 def settings() -> Settings:
-    return Settings(_env_file=None, agmarknet_url=URL, openrouter_api_key="test-key")
+    return Settings(
+        _env_file=None,
+        agmarknet_url=URL,
+        agmarknet_api_key="secret-market-key",
+        openrouter_api_key="secret-llm-key",
+    )
 
 
 @pytest.fixture
@@ -117,6 +122,8 @@ def test_health_query_and_cached_prices(api, llm, tts, onion_payload, caplog) ->
     tts.synthesize.assert_awaited_once_with(REPLY, "hi")
     assert any("method=POST path=/api/v1/query latency_ms=" in record.message
                and "status_code=200" in record.message for record in caplog.records)
+    assert "secret-market-key" not in caplog.text
+    assert "secret-llm-key" not in caplog.text
 
 
 @respx.mock
@@ -149,7 +156,7 @@ def test_no_arrivals_and_district_fallback(api, llm, tts) -> None:
         result = client.post("/api/v1/query", json={"text": "onions in Nashik", "include_audio": False})
     data = result.json()
     assert result.status_code == 200
-    assert data["status"] == "no_arrivals" and data["comparison"] is None
+    assert data["status"] == "no_data" and data["comparison"] is None
     assert "आवक दर्ज नहीं" in data["message"]
     assert len(requests) == 2
     assert "filters[commodity]" not in requests[-1].url.params
@@ -158,7 +165,7 @@ def test_no_arrivals_and_district_fallback(api, llm, tts) -> None:
 
 
 @respx.mock
-@pytest.mark.parametrize("records,expected_status", [(True, "ok"), (False, "no_arrivals")])
+@pytest.mark.parametrize("records,expected_status", [(True, "ok"), (False, "no_data")])
 def test_marathi_voice_query_end_to_end(
     api, settings, tts, onion_payload, records: bool, expected_status: str
 ) -> None:
@@ -246,9 +253,27 @@ def test_clarification_skips_data_fetch(api, llm, tts) -> None:
     assert response.status_code == 200
     assert response.json()["status"] == "needs_clarification"
     assert response.json()["comparison"] is None
-    assert "commodity and district" in response.json()["message"]
+    assert "district or mandi" in response.json()["message"]
     llm.compose_voice_reply.assert_not_awaited()
     tts.synthesize.assert_not_awaited()
+
+
+def test_pyaaz_without_city_returns_spoken_location_followup(api, llm, tts) -> None:
+    llm.extract_intent.return_value = ParsedQuery(
+        commodity_raw="pyaaz", reply_language="hi"
+    )
+    with TestClient(api) as client:
+        response = client.post(
+            "/api/v1/query", json={"text": "pyaaz ka bhav kya hai?"}
+        )
+
+    data = response.json()
+    assert response.status_code == 200
+    assert data["status"] == "needs_clarification"
+    assert "किस ज़िले या मंडी" in data["message"]
+    assert base64.b64decode(data["audio_base64"]) == AUDIO
+    llm.compose_voice_reply.assert_not_awaited()
+    tts.synthesize.assert_awaited_once_with(data["message"], "hi")
 
 
 def test_tts_replay_and_validation(api, tts) -> None:
@@ -273,6 +298,23 @@ def test_tts_replay_failure_returns_503(api, tts, language, expected) -> None:
         response = client.post("/api/v1/tts", json={"text": "Replay", "language": language})
     assert response.status_code == 503
     assert response.json() == {"detail": expected}
+
+
+def test_llm_provider_errors_are_sanitized(api, settings, caplog) -> None:
+    model = MagicMock()
+    model.chat.completions.create = AsyncMock(
+        side_effect=RuntimeError("provider failed with secret-llm-key")
+    )
+    api.dependency_overrides[get_llm] = lambda: LLMService(settings, client=model)
+    with TestClient(api) as client, caplog.at_level(logging.INFO):
+        response = client.post("/api/v1/query", json={"text": "onion prices in Nashik"})
+
+    assert response.status_code == 502
+    assert response.json() == {
+        "detail": "Language service is unavailable. Please try again later."
+    }
+    assert "secret-llm-key" not in response.text
+    assert "secret-llm-key" not in caplog.text
 
 
 @respx.mock

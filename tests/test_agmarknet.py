@@ -97,6 +97,93 @@ async def test_fallback_is_district_only_and_filters_other_commodities(
 
 
 @respx.mock
+@pytest.mark.parametrize(
+    ("agmarknet_name", "requested", "canonical"),
+    [
+        ("Cucumbar(Kheera)", "Cucumber", "Cucumber"),
+        (
+            "Bengal Gram(Gram)(Whole)",
+            "chana",
+            "Bengal Gram(Gram)(Whole)",
+        ),
+    ],
+)
+async def test_fallback_matches_inconsistent_commodity_names(
+    onion_payload: dict, agmarknet_name: str, requested: str, canonical: str
+) -> None:
+    requests: list[httpx.Request] = []
+    district_row = {**onion_payload["records"][0], "commodity": agmarknet_name}
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if "filters[commodity]" in request.url.params:
+            return httpx.Response(200, json={"records": []})
+        return httpx.Response(200, json={"records": [district_row]})
+
+    respx.get(URL).mock(side_effect=respond)
+    async with httpx.AsyncClient() as http_client:
+        rows = await AgmarknetClient(http_client, settings()).fetch_records(
+            "Nashik", requested
+        )
+
+    assert len(requests) == 2
+    assert requests[0].url.params["filters[commodity]"] == canonical
+    assert len(rows) == 1
+    assert rows[0].commodity == canonical
+
+
+@respx.mock
+async def test_district_fallback_paginates_past_200_rows(onion_payload: dict) -> None:
+    base = onion_payload["records"][0]
+    rows = [
+        {**base, "market": f"Market {index}", "commodity": "Cucumbar(Kheera)"}
+        for index in range(205)
+    ]
+    requests: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if "filters[commodity]" in request.url.params:
+            return httpx.Response(200, json={"records": []})
+        offset = int(request.url.params.get("offset", "0"))
+        return httpx.Response(200, json={"records": rows[offset : offset + 100]})
+
+    respx.get(URL).mock(side_effect=respond)
+    async with httpx.AsyncClient() as http_client:
+        records = await AgmarknetClient(http_client, settings()).fetch_records(
+            "Nashik", "Cucumber"
+        )
+
+    assert [request.url.params.get("offset", "0") for request in requests] == [
+        "0", "0", "100", "200"
+    ]
+    assert len(records) == 205
+    assert all(record.commodity == "Cucumber" for record in records)
+
+
+@respx.mock
+async def test_pagination_stops_if_upstream_repeats_page(onion_payload: dict) -> None:
+    page = [
+        {**onion_payload["records"][0], "market": f"Market {index}"}
+        for index in range(100)
+    ]
+    route = respx.get(URL).mock(
+        side_effect=[
+            httpx.Response(200, json={"records": []}),
+            httpx.Response(200, json={"records": page}),
+            httpx.Response(200, json={"records": page}),
+        ]
+    )
+    async with httpx.AsyncClient() as http_client:
+        records = await AgmarknetClient(http_client, settings()).fetch_records(
+            "Nashik", "Onion"
+        )
+
+    assert route.call_count == 3
+    assert len(records) == 100
+
+
+@respx.mock
 async def test_bad_price_rows_are_skipped(onion_payload: dict) -> None:
     bad = [
         {**onion_payload["records"][0], "modal_price": "bad"},

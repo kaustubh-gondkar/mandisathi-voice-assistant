@@ -11,7 +11,10 @@ from pydantic import ValidationError
 from app.core.config import Settings
 from app.core.exceptions import AgmarknetError
 from app.models.schemas import MandiRecord
-from app.services.normalizer import normalize_commodity, normalize_district
+from app.services.normalizer import commodity_matches, normalize_commodity, normalize_district
+
+
+_PAGE_SIZE = 100
 
 
 class AgmarknetClient:
@@ -42,12 +45,16 @@ class AgmarknetClient:
         self.cache_hits = 0
         self.cache_misses = 0
 
-    async def _fetch(self, district: str, commodity: str | None) -> list[Any]:
+    async def _fetch(
+        self, district: str, commodity: str | None, *, offset: int = 0
+    ) -> list[Any]:
         params: dict[str, str | int] = {
             "format": "json",
-            "limit": 100,
+            "limit": _PAGE_SIZE,
             "filters[district]": district,
         }
+        if offset:
+            params["offset"] = offset
         if self.settings.agmarknet_api_key:
             params["api-key"] = self.settings.agmarknet_api_key
         if commodity is not None:
@@ -102,13 +109,31 @@ class AgmarknetClient:
             except ValidationError:
                 continue  # malformed prices and incomplete rows must not break the batch
             record.district = normalize_district(record.district)
-            record.commodity = normalize_commodity(record.commodity)
             if (
                 record.district.casefold() == district.casefold()
-                and record.commodity.casefold() == commodity.casefold()
+                and commodity_matches(record.commodity, commodity)
             ):
+                # Keep downstream pricing comparisons on the requested canonical label,
+                # even when Agmarknet used a typo or a parenthetical local name.
+                record.commodity = commodity
                 result.append(record)
         return result
+
+    async def _fetch_district_records(self, district: str) -> list[Any]:
+        """Fetch every district page; data.gov.in may return 200+ rows per day."""
+        rows: list[Any] = []
+        previous_page: list[Any] | None = None
+        offset = 0
+        while True:
+            page = await self._fetch(district, None, offset=offset)
+            if page == previous_page:
+                # Avoid an unbounded loop if the upstream ignores the offset.
+                return rows
+            rows.extend(page)
+            if len(page) < _PAGE_SIZE:
+                return rows
+            previous_page = page
+            offset += _PAGE_SIZE
 
     def cache_stats(self) -> dict[str, int | float]:
         """Expose current TTL cache capacity and request counters."""
@@ -134,7 +159,7 @@ class AgmarknetClient:
         records = self._normalize_rows(rows, district, commodity)
         if not records:
             records = self._normalize_rows(
-                await self._fetch(district, None), district, commodity
+                await self._fetch_district_records(district), district, commodity
             )
         self.cache[key] = tuple(records)
         return list(records)
