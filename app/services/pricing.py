@@ -4,6 +4,7 @@ from difflib import SequenceMatcher
 from collections.abc import Iterable
 
 from app.models.schemas import MandiComparison, MandiRecord, ParsedQuery, QueryResponse
+from app.services.messages import localized_message
 from app.services.normalizer import market_tokens, normalize_commodity, normalize_district
 
 
@@ -38,7 +39,7 @@ def compare_prices(query: ParsedQuery, records: Iterable[MandiRecord]) -> QueryR
         return QueryResponse(
             status="no_arrivals",
             query=query,
-            message="No arrivals reported today for this commodity in this district.",
+            message=localized_message("no_arrivals", query.reply_language),
         )
 
     best = max(relevant, key=lambda record: record.modal_price)

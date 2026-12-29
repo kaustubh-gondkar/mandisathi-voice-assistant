@@ -1,18 +1,22 @@
 """FastAPI application with request-scoped dependency overrides and shared clients."""
 
 from contextlib import asynccontextmanager
+from pathlib import Path
+import re
 
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api.routes import router
 from app.core.config import Settings
-from app.core.exceptions import AgmarknetError
+from app.core.exceptions import AgmarknetError, QueryAgmarknetError
 from app.core.logging import RequestIDMiddleware
 from app.services.agmarknet import AgmarknetClient
 from app.services.llm import LLMService
-from app.services.tts import TTSGenerationError, TTSService
+from app.services.messages import localized_message
+from app.services.tts import LocalizedTTSError, TTSGenerationError, TTSService
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -28,14 +32,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application = FastAPI(lifespan=lifespan)
     application.add_middleware(RequestIDMiddleware)
     application.include_router(router)
+    application.mount(
+        "/", StaticFiles(directory=Path(__file__).resolve().parent / "static", html=True), name="ui"
+    )
 
     @application.exception_handler(AgmarknetError)
     async def agmarknet_error(request: Request, exc: AgmarknetError) -> JSONResponse:
-        return JSONResponse(status_code=502, content={"detail": str(exc)})
+        if isinstance(exc, QueryAgmarknetError):
+            code = re.search(r"HTTP (\d{3})", str(exc))
+            detail = localized_message("market_error", exc.language)
+            if code:
+                detail += f" ({code.group(1)})"
+        else:
+            detail = str(exc)
+        return JSONResponse(status_code=502, content={"detail": detail})
 
     @application.exception_handler(TTSGenerationError)
     async def tts_error(request: Request, exc: TTSGenerationError) -> JSONResponse:
-        return JSONResponse(status_code=503, content={"detail": "Audio unavailable."})
+        language = exc.language if isinstance(exc, LocalizedTTSError) else "en"
+        return JSONResponse(status_code=503, content={"detail": localized_message("tts_error", language)})
 
     return application
 

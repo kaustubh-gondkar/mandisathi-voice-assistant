@@ -2,7 +2,9 @@
 
 from typing import Literal
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
+
+from app.services.normalizer import normalize_commodity, normalize_district, normalize_state
 
 
 class ParsedQuery(BaseModel):
@@ -28,14 +30,23 @@ class ParsedQuery(BaseModel):
     def empty_optional_text(cls, value: str | None) -> str | None:
         return value.strip() or None if isinstance(value, str) else value
 
+    @field_validator("district", "state")
+    @classmethod
+    def canonicalize_place(cls, value: str | None, info) -> str | None:
+        if value is None:
+            return None
+        return normalize_district(value) if info.field_name == "district" else normalize_state(value)
+
     @model_validator(mode="after")
     def require_commodity_and_district(self) -> "ParsedQuery":
         self.needs_clarification = not (self.commodity_raw and self.district)
         return self
 
+    @computed_field
     @property
     def commodity(self) -> str | None:
-        return self.commodity_raw
+        """Canonical Agmarknet label; raw extraction remains available separately."""
+        return normalize_commodity(self.commodity_raw) if self.commodity_raw else None
 
     @property
     def mandi(self) -> str | None:
@@ -53,10 +64,16 @@ class MandiRecord(BaseModel):
     district: str = Field(min_length=1)
     state: str = Field(min_length=1)
     commodity: str = Field(min_length=1)
+    variety: str | None = None
     min_price: float = Field(ge=0)
     max_price: float = Field(ge=0)
     modal_price: float = Field(ge=0)
     arrival_date: str | None = None
+
+    @computed_field
+    @property
+    def modal_price_per_kg(self) -> float:
+        return self.modal_price / 100
 
 
 class MandiComparison(BaseModel):
@@ -78,6 +95,7 @@ class QueryRequest(BaseModel):
 
     text: str = Field(min_length=1)
     include_audio: bool = True
+    language_hint: Literal["hi-IN", "mr-IN", "en-IN"] | None = None
 
 
 class TTSRequest(BaseModel):

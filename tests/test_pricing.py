@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from app.models.schemas import MandiRecord, ParsedQuery
-from app.services.normalizer import normalize_commodity, normalize_district
+from app.services.normalizer import normalize_commodity, normalize_district, normalize_state
 from app.services.pricing import compare_prices
 
 
@@ -76,6 +76,13 @@ def test_no_arrivals_when_crop_or_district_missing(onion_records: list[MandiReco
     [
         ("pyaaz", "Onion"),
         ("कांदा", "Onion"),
+        ("कांद्याचा", "Onion"),
+        ("कांद्याचे", "Onion"),
+        ("कांद्याची", "Onion"),
+        ("बटाट्याचा", "Potato"),
+        ("टोमॅटोचा", "Tomato"),
+        ("सोयाबीनचा", "Soyabean"),
+        ("प्याज़ का", "Onion"),
         ("tamatar", "Tomato"),
         ("batata", "Potato"),
         ("aloo", "Potato"),
@@ -95,6 +102,7 @@ def test_commodity_aliases(spoken: str, canonical: str) -> None:
     ("variant", "canonical"),
     [
         (" Nasik ", "Nashik"),
+        ("नाशिक", "Nashik"),
         ("Ahmednagar", "Ahmednagar"),
         ("Ahilyanagar", "Ahmednagar"),
         ("Poona", "Pune"),
@@ -103,3 +111,20 @@ def test_commodity_aliases(spoken: str, canonical: str) -> None:
 )
 def test_district_aliases(variant: str, canonical: str) -> None:
     assert normalize_district(variant) == canonical
+
+
+def test_devanagari_state_and_query_schema_canonicalize() -> None:
+    assert normalize_state(" महाराष्ट्र ") == "Maharashtra"
+    query = ParsedQuery(commodity_raw="कांद्याचा", district="नाशिक", state="महाराष्ट्र", reply_language="mr")
+    assert query.model_dump()["commodity"] == "Onion"
+    assert query.district == "Nashik"
+    assert query.state == "Maharashtra"
+    assert query.commodity_raw == "कांद्याचा"
+
+
+@pytest.mark.parametrize("language,expected", [
+    ("en", "No arrivals reported"), ("hi", "आवक दर्ज नहीं"), ("mr", "आवक नोंदवली गेली नाही")
+])
+def test_no_arrivals_localized(language: str, expected: str) -> None:
+    query = ParsedQuery(commodity_raw="कांद्याचा", district="नाशिक", reply_language=language)
+    assert expected in compare_prices(query, []).message

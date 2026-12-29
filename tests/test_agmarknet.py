@@ -51,6 +51,19 @@ async def test_filtered_request_normalizes_rows_and_caches(onion_payload: dict) 
 
 
 @respx.mock
+async def test_variety_is_preserved_and_trimmed(onion_payload: dict) -> None:
+    onion_payload["records"][0]["variety"] = "  Red Onion  "
+    respx.get(URL).mock(return_value=httpx.Response(200, json=onion_payload))
+    async with httpx.AsyncClient() as http_client:
+        rows = await AgmarknetClient(http_client, settings()).fetch_records(
+            "Nashik", "Onion"
+        )
+    assert rows[0].variety == "Red Onion"
+    assert rows[0].model_dump()["modal_price_per_kg"] == 15.01
+    assert rows[1].variety is None
+
+
+@respx.mock
 async def test_fallback_is_district_only_and_filters_other_commodities(
     onion_payload: dict,
 ) -> None:

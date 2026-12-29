@@ -4,7 +4,8 @@ import base64
 import json
 import logging
 from pathlib import Path
-from unittest.mock import AsyncMock
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import pytest
@@ -15,6 +16,7 @@ from app.api.routes import get_llm, get_tts
 from app.core.config import Settings
 from app.main import create_app
 from app.models.schemas import ParsedQuery
+from app.services.llm import LLMService
 from app.services.tts import TTSGenerationError, TTSService, VOICES
 
 
@@ -63,6 +65,19 @@ def api(settings: Settings, llm: AsyncMock, tts: AsyncMock):
     return application
 
 
+def test_homepage_and_api_routes_are_available(api) -> None:
+    with TestClient(api) as client:
+        homepage = client.get("/")
+        health = client.get("/health")
+    assert homepage.status_code == 200
+    assert "text/html" in homepage.headers["content-type"]
+    assert 'id="query-form"' in homepage.text
+    assert 'id="comparison"' in homepage.text
+    assert 'value="mr-IN"' in homepage.text
+    assert "webkitSpeechRecognition" in homepage.text
+    assert health.status_code == 200
+
+
 @respx.mock
 def test_health_query_and_cached_prices(api, llm, tts, onion_payload, caplog) -> None:
     route = respx.get(URL).mock(return_value=httpx.Response(200, json=onion_payload))
@@ -87,6 +102,10 @@ def test_health_query_and_cached_prices(api, llm, tts, onion_payload, caplog) ->
     assert data["comparison"]["best_nearby_mandi"]["market"] == "APMC Devala"
     assert data["comparison"]["modal_price"] == 1501
     assert data["comparison"]["modal_price_per_kg"] == 15.01
+    assert [record["modal_price_per_kg"] for record in data["comparison"]["records"]] == [
+        15.01, 18.0, 17.0, 16.0
+    ]
+    assert data["comparison"]["records"][0]["variety"] is None
     assert data["message"] == REPLY
     assert base64.b64decode(data["audio_base64"]) == AUDIO
     assert data["audio_error"] is None
@@ -114,7 +133,7 @@ async def test_audio_failure_keeps_text_and_prices(api, tts, onion_payload) -> N
     assert data["status"] == "ok" and data["message"] == REPLY
     assert data["comparison"]["modal_price_per_kg"] == 15.01
     assert data["audio_base64"] is None
-    assert "Audio unavailable" in data["audio_error"]
+    assert "आवाज़ उपलब्ध नहीं" in data["audio_error"]
 
 
 @respx.mock
@@ -131,11 +150,93 @@ def test_no_arrivals_and_district_fallback(api, llm, tts) -> None:
     data = result.json()
     assert result.status_code == 200
     assert data["status"] == "no_arrivals" and data["comparison"] is None
-    assert "No arrivals reported today" in data["message"]
+    assert "आवक दर्ज नहीं" in data["message"]
     assert len(requests) == 2
     assert "filters[commodity]" not in requests[-1].url.params
     llm.compose_voice_reply.assert_not_awaited()
     tts.synthesize.assert_not_awaited()
+
+
+@respx.mock
+@pytest.mark.parametrize("records,expected_status", [(True, "ok"), (False, "no_arrivals")])
+def test_marathi_voice_query_end_to_end(
+    api, settings, tts, onion_payload, records: bool, expected_status: str
+) -> None:
+    model = MagicMock()
+    intent = json.dumps({
+        "commodity_raw": "कांद्याचा", "commodity": "Onion", "district": "नाशिक",
+        "state": "महाराष्ट्र", "market_hint": None, "reply_language": "mr",
+    }, ensure_ascii=False)
+    marathi_reply = "नाशिक जिल्ह्यात कांद्याचा भाव १८०० रुपये प्रति क्विंटल आहे."
+    model.chat.completions.create = AsyncMock(side_effect=[
+        SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=intent))]),
+        *([SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=marathi_reply))])] if records else []),
+    ])
+    api.dependency_overrides[get_llm] = lambda: LLMService(settings, client=model)
+    route = respx.get(URL).mock(return_value=httpx.Response(200, json=onion_payload if records else {"records": []}))
+    with TestClient(api) as client:
+        response = client.post("/api/v1/query", json={
+            "text": "नाशिक मध्ये आज कांद्याचा भाव काय आहे", "language_hint": "mr-IN"
+        })
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == expected_status
+    assert data["query"]["commodity_raw"] == "कांद्याचा"
+    assert data["query"]["commodity"] == "Onion"
+    assert data["query"]["district"] == "Nashik"
+    assert data["query"]["state"] == "Maharashtra"
+    assert data["query"]["reply_language"] == "mr"
+    assert ("कांद्याचा" if records else "आवक नोंदवली गेली नाही") in data["message"]
+    if records:
+        assert data["comparison"]["commodity"] == "Onion"
+        assert route.calls[0].request.url.params["filters[commodity]"] == "Onion"
+    else:
+        assert data["comparison"] is None
+        assert route.call_count == 2
+    tts.synthesize.assert_awaited_once_with(data["message"], "mr")
+    assert base64.b64decode(data["audio_base64"]) == AUDIO
+
+
+@respx.mock
+@pytest.mark.parametrize("text", [
+    "Nashik mein pyaaz ka bhav kya hai?", "नाशिक में प्याज का भाव क्या है?",
+])
+def test_hindi_and_hinglish_api_replies_stay_hindi(api, settings, onion_payload, tts, text) -> None:
+    model = MagicMock()
+    intent = json.dumps({
+        "commodity_raw": "प्याज" if "प्याज" in text else "pyaaz",
+        "district": "नाशिक", "state": "महाराष्ट्र", "market_hint": None,
+        "reply_language": "en", "needs_clarification": False,
+    }, ensure_ascii=False)
+    model.chat.completions.create = AsyncMock(side_effect=[
+        SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=part))])
+        for part in (intent, "Onion prices are 1800 rupees per quintal.",
+                     "नाशिक में प्याज का भाव १८०० रुपये प्रति क्विंटल है।")
+    ])
+    api.dependency_overrides[get_llm] = lambda: LLMService(settings, client=model)
+    respx.get(URL).mock(return_value=httpx.Response(200, json=onion_payload))
+    with TestClient(api) as client:
+        response = client.post("/api/v1/query", json={"text": text, "language_hint": "hi-IN"})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "ok" and data["query"]["reply_language"] == "hi"
+    assert data["query"]["commodity"] == "Onion"
+    assert "प्याज का भाव" in data["message"]
+    assert model.chat.completions.create.await_count == 3
+    tts.synthesize.assert_awaited_once_with(data["message"], "hi")
+
+
+@pytest.mark.parametrize("language_hint,reply_language,expected", [
+    ("hi-IN", "hi", "फसल और ज़िले"),
+    ("mr-IN", "mr", "पीक आणि जिल्ह्याचे"),
+    ("en-IN", "en", "commodity and district"),
+])
+def test_clarification_messages_follow_language(api, llm, language_hint, reply_language, expected) -> None:
+    llm.extract_intent.return_value = ParsedQuery(reply_language=reply_language)
+    with TestClient(api) as client:
+        result = client.post("/api/v1/query", json={"text": "price?", "language_hint": language_hint})
+    assert expected in result.json()["message"]
+    llm.extract_intent.assert_awaited_once_with("price?", language_hint)
 
 
 def test_clarification_skips_data_fetch(api, llm, tts) -> None:
@@ -162,12 +263,16 @@ def test_tts_replay_and_validation(api, tts) -> None:
     assert invalid_language.status_code == blank_query.status_code == 422
 
 
-def test_tts_replay_failure_returns_503(api, tts) -> None:
+@pytest.mark.parametrize("language,expected", [
+    ("en", "Audio unavailable."), ("hi", "आवाज़ उपलब्ध नहीं है।"),
+    ("mr", "आवाज उपलब्ध नाही."),
+])
+def test_tts_replay_failure_returns_503(api, tts, language, expected) -> None:
     tts.synthesize.side_effect = TTSGenerationError("private provider message")
     with TestClient(api) as client:
-        response = client.post("/api/v1/tts", json={"text": "Replay"})
+        response = client.post("/api/v1/tts", json={"text": "Replay", "language": language})
     assert response.status_code == 503
-    assert response.json() == {"detail": "Audio unavailable."}
+    assert response.json() == {"detail": expected}
 
 
 @respx.mock
@@ -177,6 +282,24 @@ def test_agmarknet_error_returns_502(api) -> None:
         response = client.post("/api/v1/query", json={"text": "onions"})
     assert response.status_code == 502
     assert "403" in response.json()["detail"]
+
+
+@respx.mock
+@pytest.mark.parametrize("reply_language,expected", [
+    ("hi", "मंडी भाव अभी उपलब्ध नहीं"),
+    ("mr", "मंडीचे भाव सध्या उपलब्ध नाहीत"),
+    ("en", "Market prices are unavailable"),
+])
+def test_market_errors_are_localized(api, llm, reply_language, expected) -> None:
+    llm.extract_intent.return_value = ParsedQuery(
+        commodity_raw="Onion", district="Nashik", reply_language=reply_language
+    )
+    respx.get(URL).mock(return_value=httpx.Response(403))
+    with TestClient(api) as client:
+        response = client.post("/api/v1/query", json={"text": "onion"})
+    assert response.status_code == 502
+    assert expected in response.json()["detail"]
+    assert response.json()["detail"].endswith("(403)")
 
 
 def test_request_id_rejects_log_injection(api, caplog) -> None:

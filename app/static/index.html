@@ -1,0 +1,619 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#183c30">
+  <title>MandiSathi · Know your market price</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #183c30;
+      --muted: #52645b;
+      --paper: #f7f6f0;
+      --card: #fffefa;
+      --line: #dce4d9;
+      --green: #275d45;
+      --green-soft: #e9f3e7;
+      --orange: #b44f2b;
+      --orange-soft: #fff1e8;
+      --shadow: 0 14px 45px rgba(29, 57, 40, .07);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+    button:disabled { cursor: not-allowed; opacity: .58; }
+    :focus-visible { outline: 3px solid #dc934f; outline-offset: 3px; }
+    .shell { max-width: 1180px; padding: 0 26px; margin: auto; }
+    .topbar { border-bottom: 1px solid var(--line); background: var(--card); }
+    .topbar .shell { min-height: 76px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .brand { display: flex; align-items: center; gap: 11px; font-weight: 800; letter-spacing: -.04em; font-size: 1.35rem; }
+    .brand-mark { display: grid; place-items: center; width: 37px; height: 37px; background: var(--ink); color: #fff; border-radius: 12px 12px 12px 3px; font-family: Georgia, serif; font-style: italic; }
+    .top-note { color: var(--muted); font-size: .78rem; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; text-align: right; }
+    main { padding-top: 52px !important; padding-bottom: 74px !important; }
+    .hero { max-width: 720px; margin-bottom: 36px; }
+    .eyebrow { color: var(--orange); text-transform: uppercase; letter-spacing: .13em; font-weight: 800; font-size: .76rem; margin: 0 0 12px; }
+    h1, h2, h3, p { margin-top: 0; }
+    h1 { font: 700 clamp(2.6rem, 6vw, 4.5rem)/1.07 Georgia, "Times New Roman", serif; letter-spacing: -.045em; margin-bottom: 16px; }
+    .hero p:last-child { color: var(--muted); font-size: 1.08rem; max-width: 580px; margin-bottom: 0; }
+    .workspace { display: grid; grid-template-columns: minmax(0, 1.04fr) minmax(0, .96fr); gap: 20px; align-items: stretch; }
+    .panel { background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); border-radius: 20px; padding: 28px; min-width: 0; }
+    .section-label { display: inline-block; color: var(--orange); font-weight: 800; letter-spacing: .1em; font-size: .72rem; text-transform: uppercase; margin-bottom: 7px; }
+    h2 { font: 700 1.65rem/1.2 Georgia, "Times New Roman", serif; letter-spacing: -.03em; margin-bottom: 8px; }
+    .subtext { color: var(--muted); font-size: .9rem; margin-bottom: 22px; }
+    label { display: block; font-size: .84rem; font-weight: 700; margin-bottom: 8px; }
+    select, input {
+      width: 100%; min-height: 48px; padding: 10px 13px; border: 1px solid #bdcbbf;
+      border-radius: 10px; background: #fff; color: var(--ink);
+    }
+    select { margin-bottom: 22px; }
+    .mic-wrap { text-align: center; border: 1px dashed #c5d6c8; border-radius: 16px; background: #f4f8f1; padding: 25px 16px 22px; }
+    .mic-button {
+      position: relative; display: inline-grid; place-items: center; width: 94px; height: 94px;
+      border: 0; border-radius: 50%; background: var(--green); color: #fff;
+      box-shadow: 0 8px 22px rgba(39, 93, 69, .23); transition: transform .2s, background .2s;
+    }
+    .mic-button:not(:disabled):hover { transform: translateY(-3px); background: var(--ink); }
+    .mic-button svg { width: 36px; height: 36px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .mic-button.listening { background: var(--orange); }
+    .mic-button.listening::after { content: ""; position: absolute; inset: -9px; border: 2px solid var(--orange); border-radius: 50%; animation: pulse 1.5s ease-out infinite; }
+    @keyframes pulse { 0% { transform: scale(.92); opacity: .9; } 100% { transform: scale(1.18); opacity: 0; } }
+    .mic-label { display: block; font-weight: 750; margin-top: 13px; }
+    .mic-hint { color: var(--muted); font-size: .82rem; margin: 2px 0 0; }
+    .listening-indicator { color: var(--orange); font-size: .84rem; font-weight: 700; margin-top: 11px; }
+    .listening-indicator::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: currentColor; margin-right: 8px; }
+    .mic-events { text-align: left; border-top: 1px solid var(--line); margin-top: 17px; padding-top: 11px; color: var(--muted); font-size: .75rem; overflow-wrap: anywhere; }
+    .mic-events strong { display: block; margin-bottom: 5px; }
+    .mic-events p { margin: 3px 0; }
+    .divider { display: flex; gap: 12px; align-items: center; color: var(--muted); font-size: .79rem; margin: 19px 0; }
+    .divider::before, .divider::after { content: ""; height: 1px; flex: 1; background: var(--line); }
+    .input-row { display: flex; gap: 9px; }
+    .input-row input { min-width: 0; flex: 1; }
+    .send-button, .replay-button { border: 0; border-radius: 10px; padding: 10px 19px; font-weight: 750; }
+    .send-button { background: var(--ink); color: #fff; }
+    .send-button:hover:not(:disabled) { background: var(--green); }
+    .sample-label { color: var(--muted); font-size: .78rem; font-weight: 700; margin: 23px 0 10px; }
+    .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+    .chip { background: var(--orange-soft); color: #7b371d; border: 1px solid #eecbb6; padding: 7px 11px; border-radius: 999px; font-size: .78rem; text-align: left; }
+    .chip:hover:not(:disabled) { background: #f9e0d0; }
+    .result-panel { display: flex; flex-direction: column; }
+    .transcript-box { background: #f4f7f1; border: 1px solid var(--line); border-radius: 12px; padding: 15px 17px; min-height: 74px; margin-bottom: 19px; overflow-wrap: anywhere; }
+    .transcript-box p { margin: 0; }
+    .transcript-box .placeholder { color: var(--muted); }
+    .answer { border-top: 1px solid var(--line); padding-top: 22px; flex: 1; }
+    .answer-text { font: 1.25rem/1.55 Georgia, "Times New Roman", serif; overflow-wrap: anywhere; }
+    .answer-text.placeholder { color: var(--muted); font: .92rem/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    .audio-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 11px; margin-top: 20px; }
+    audio { max-width: 100%; width: 245px; height: 42px; }
+    .replay-button { background: var(--green-soft); color: var(--ink); }
+    .replay-button:hover:not(:disabled) { background: #d7e9d4; }
+    .audio-note { color: var(--muted); font-size: .8rem; margin: 10px 0 0; }
+    .loading { display: flex; align-items: center; gap: 10px; color: var(--green); font-weight: 700; margin-top: 20px; }
+    .spinner { width: 20px; height: 20px; border: 3px solid #ceded1; border-top-color: var(--green); border-radius: 50%; animation: spin .75s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .error { background: #fff0ea; color: #843b24; border: 1px solid #ecc5b5; border-radius: 11px; padding: 12px 15px; margin-bottom: 20px; font-weight: 600; }
+    .comparison { margin-top: 26px; }
+    .comparison-head { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 18px; }
+    .comparison-head h2 { margin-bottom: 4px; }
+    .comparison-head p { color: var(--muted); margin: 0; font-size: .87rem; }
+    .best-key { background: var(--green-soft); color: var(--green); font-size: .76rem; padding: 7px 11px; border-radius: 999px; font-weight: 800; }
+    .scroll-hint { display: none; color: var(--muted); font-size: .78rem; margin-bottom: 8px; }
+    .table-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; }
+    table { width: 100%; min-width: 930px; border-collapse: collapse; text-align: left; font-size: .87rem; }
+    th { background: #f0f4ee; color: #425a4b; font-size: .74rem; letter-spacing: .02em; padding: 14px 13px; white-space: nowrap; }
+    td { padding: 16px 13px; border-top: 1px solid var(--line); white-space: nowrap; }
+    tr.best { background: var(--green-soft); }
+    tr.best td:first-child { box-shadow: inset 4px 0 var(--green); }
+    .market-name { font-weight: 750; }
+    .row-badge { display: block; color: var(--green); font-size: .69rem; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; margin-top: 3px; }
+    .num { font-variant-numeric: tabular-nums; }
+    footer { color: var(--muted); font-size: .8rem; border-top: 1px solid var(--line); padding: 20px 0 25px; }
+    [hidden] { display: none !important; }
+    @media (max-width: 820px) {
+      main { padding-top: 37px !important; }
+      .workspace { grid-template-columns: 1fr; }
+      .scroll-hint { display: block; }
+    }
+    @media (max-width: 520px) {
+      .shell { padding-left: 17px; padding-right: 17px; }
+      .topbar .shell { min-height: 66px; }
+      .top-note { font-size: .64rem; max-width: 130px; }
+      .hero { margin-bottom: 26px; }
+      .hero p:last-child { font-size: .96rem; }
+      .panel { padding: 21px 18px; border-radius: 16px; }
+      .input-row { flex-wrap: wrap; }
+      .input-row input { flex-basis: 100%; }
+      .send-button { width: 100%; }
+      .comparison { margin-top: 17px; }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">m</span>MandiSathi</div>
+      <div class="top-note">Market prices, made clear</div>
+    </div>
+  </header>
+  <main class="shell">
+    <section class="hero" aria-labelledby="page-title">
+      <p class="eyebrow">Your mandi companion</p>
+      <h1 id="page-title">Ask about prices.<br>Sell with confidence.</h1>
+      <p>Speak or type a question to compare commodity prices across mandis in your district.</p>
+    </section>
+
+    <div id="error" class="error" role="alert" hidden></div>
+
+    <div class="workspace">
+      <section class="panel" aria-labelledby="ask-title">
+        <span class="section-label">01 / Ask</span>
+        <h2 id="ask-title">What would you like to know?</h2>
+        <p class="subtext">Mention a commodity and district for the best results.</p>
+        <label for="language">Voice input language</label>
+        <select id="language">
+          <option value="hi-IN">Hindi / Hinglish (hi-IN)</option>
+          <option value="mr-IN">Marathi (mr-IN)</option>
+          <option value="en-IN">English (en-IN)</option>
+        </select>
+        <div class="mic-wrap">
+          <button id="mic" class="mic-button" type="button" aria-label="Press to speak" aria-pressed="false">
+            <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="12" y="4" width="8" height="16" rx="4"></rect><path d="M8 14v3a8 8 0 0 0 16 0v-3M16 25v4m-5 0h10"></path></svg>
+          </button>
+          <span id="mic-label" class="mic-label">Press to speak</span>
+          <p id="mic-hint" class="mic-hint">Tap to start or stop; pause after speaking. Or hold Space to talk.</p>
+          <div id="listening" class="listening-indicator" role="status" hidden>Listening to your question…</div>
+          <div id="mic-events" class="mic-events" aria-live="off" aria-label="Microphone diagnostics" hidden><strong>Mic diagnostics</strong></div>
+        </div>
+        <div class="divider">or type your question</div>
+        <form id="query-form">
+          <label for="query-input">Your question</label>
+          <div class="input-row">
+            <input id="query-input" type="text" autocomplete="off" placeholder="e.g. Onion prices in Nashik" required>
+            <button id="send" class="send-button" type="submit">Send →</button>
+          </div>
+        </form>
+        <p class="sample-label">Try a sample question</p>
+        <div class="chips" aria-label="Sample questions">
+          <button class="chip" type="button" data-language="hi-IN" data-query="Nashik mein pyaaz ka aaj kya bhav hai?">Hinglish · Nashik mein pyaaz ka bhav?</button>
+          <button class="chip" type="button" data-language="mr-IN" data-query="नाशिकमध्ये कांद्याचा आजचा भाव काय आहे?">मराठी · नाशिकमध्ये कांद्याचा भाव?</button>
+          <button class="chip" type="button" data-language="en-IN" data-query="What is the onion price in Nashik today?">English · Onion price in Nashik?</button>
+        </div>
+      </section>
+
+      <section class="panel result-panel" aria-labelledby="response-title">
+        <span class="section-label">02 / Answer</span>
+        <h2 id="response-title">Your market update</h2>
+        <p class="subtext">Your question and response appear here.</p>
+        <label for="transcript">Live transcript</label>
+        <div id="transcript" class="transcript-box" aria-live="polite"><p class="placeholder">Your words will appear here as you speak or type.</p></div>
+        <div class="answer">
+          <span class="section-label">Spoken response</span>
+          <p id="answer-text" class="answer-text placeholder" aria-live="polite">Ask a question to hear the latest available market update.</p>
+          <div id="loading" class="loading" role="status" hidden><span class="spinner" aria-hidden="true"></span>Checking mandi prices…</div>
+          <div class="audio-actions">
+            <audio id="audio" controls aria-label="Spoken market update" hidden></audio>
+            <button id="replay" class="replay-button" type="button" disabled>↻ Replay</button>
+          </div>
+          <p id="audio-note" class="audio-note" role="status" hidden></p>
+        </div>
+      </section>
+    </div>
+
+    <section id="comparison" class="panel comparison" aria-labelledby="comparison-title" hidden>
+      <div class="comparison-head">
+        <div>
+          <span class="section-label">03 / Compare</span>
+          <h2 id="comparison-title">Mandi comparison</h2>
+          <p id="comparison-context"></p>
+        </div>
+        <span class="best-key">Best nearby mandi = highest modal price</span>
+      </div>
+      <p class="scroll-hint">Swipe sideways to see all prices →</p>
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Mandi price comparison, scroll horizontally to see all columns">
+        <table>
+          <thead><tr><th scope="col">Market</th><th scope="col">Variety</th><th scope="col">Min ₹/quintal</th><th scope="col">Max ₹/quintal</th><th scope="col">Modal ₹/quintal</th><th scope="col">Modal ₹/kg</th><th scope="col">Arrival date</th></tr></thead>
+          <tbody id="price-rows"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+  <footer><div class="shell">Prices are reported by Agmarknet. Check the arrival date before making a sale decision.</div></footer>
+  <script>
+    (() => {
+      "use strict";
+      const $ = (id) => document.getElementById(id);
+      const language = $("language");
+      const mic = $("mic");
+      const micLabel = $("mic-label");
+      const micHint = $("mic-hint");
+      const listeningIndicator = $("listening");
+      const micEvents = $("mic-events");
+      const input = $("query-input");
+      const send = $("send");
+      const transcript = $("transcript");
+      const answer = $("answer-text");
+      const loading = $("loading");
+      const error = $("error");
+      const audio = $("audio");
+      const replay = $("replay");
+      const audioNote = $("audio-note");
+      const comparison = $("comparison");
+      const rows = $("price-rows");
+      const chips = [...document.querySelectorAll(".chip")];
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      const priceFormatter = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
+      const messages = {
+        en: { unavailable: "No market update is available for this question.", connection: "We couldn't reach the market service. Check your connection and try again.", ask: "Ask a question to see your market update.", noSpeech: "No speech was detected. Please try again or type your question below.", micBlocked: "Microphone access was blocked. Allow access in your browser settings, or type your question below.", micStopped: "The microphone or speech service stopped working. Please try again or type your question below.", micStart: "The microphone couldn't start. Please try again or type your question below.", unsupported: "Voice input isn't supported in this browser. Please type your question instead.", play: "Tap play on the audio control to hear the response.", audioLoad: "Audio couldn't be loaded. Use Replay to try again.", audioError: "Audio is unavailable right now. You can still read the response or try Replay.", preparing: "Preparing audio…", replayError: "Audio is unavailable right now. Your written response is still here." },
+        hi: { unavailable: "इस सवाल के लिए मंडी भाव उपलब्ध नहीं हैं।", connection: "मंडी सेवा से संपर्क नहीं हो पाया। इंटरनेट जांचें और फिर कोशिश करें।", ask: "मंडी भाव जानने के लिए सवाल पूछें।", noSpeech: "आवाज़ सुनाई नहीं दी। फिर कोशिश करें या अपना सवाल लिखें।", micBlocked: "माइक्रोफ़ोन की अनुमति नहीं मिली। ब्राउज़र में अनुमति दें या सवाल लिखें।", micStopped: "माइक्रोफ़ोन सेवा बंद हो गई। फिर कोशिश करें या सवाल लिखें।", micStart: "माइक्रोफ़ोन शुरू नहीं हो पाया। फिर कोशिश करें या सवाल लिखें।", unsupported: "इस ब्राउज़र में आवाज़ से सवाल पूछना उपलब्ध नहीं है। सवाल लिखें।", play: "जवाब सुनने के लिए ऑडियो पर चलाएं दबाएं।", audioLoad: "ऑडियो लोड नहीं हुआ। फिर सुनने की कोशिश करें।", audioError: "ऑडियो उपलब्ध नहीं है। आप जवाब पढ़ सकते हैं।", preparing: "ऑडियो तैयार हो रहा है…", replayError: "ऑडियो उपलब्ध नहीं है। लिखित जवाब अभी भी यहां है।" },
+        mr: { unavailable: "या प्रश्नासाठी मंडीचे भाव उपलब्ध नाहीत.", connection: "मंडी सेवेशी संपर्क झाला नाही. इंटरनेट तपासा आणि पुन्हा प्रयत्न करा.", ask: "मंडीचे भाव पाहण्यासाठी प्रश्न विचारा.", noSpeech: "आवाज ऐकू आली नाही. पुन्हा प्रयत्न करा किंवा प्रश्न लिहा.", micBlocked: "मायक्रोफोनची परवानगी मिळाली नाही. ब्राउझरमध्ये परवानगी द्या किंवा प्रश्न लिहा.", micStopped: "मायक्रोफोन सेवा बंद झाली. पुन्हा प्रयत्न करा किंवा प्रश्न लिहा.", micStart: "मायक्रोफोन सुरू झाला नाही. पुन्हा प्रयत्न करा किंवा प्रश्न लिहा.", unsupported: "या ब्राउझरमध्ये आवाजाद्वारे प्रश्न विचारता येत नाही. प्रश्न लिहा.", play: "उत्तर ऐकण्यासाठी ऑडिओवर प्ले दाबा.", audioLoad: "ऑडिओ लोड झाला नाही. पुन्हा ऐकण्याचा प्रयत्न करा.", audioError: "ऑडिओ उपलब्ध नाही. तुम्ही उत्तर वाचू शकता.", preparing: "ऑडिओ तयार होत आहे…", replayError: "ऑडिओ उपलब्ध नाही. लिखित उत्तर येथेच आहे." }
+      };
+      function t(key) { return (messages[language.value?.slice(0, 2)] || messages.en)[key]; }
+      const SILENCE_MS = 2700;
+      let activeSession = null;
+      let listening = false;
+      let busy = false;
+      let spaceHeld = false;
+      let suppressSpaceClick = false;
+      let currentResponse = null;
+      let audioURL = null;
+      let queryVersion = 0;
+
+      if (!SpeechRecognition) micHint.textContent = "Voice input isn't supported here. Type your question below instead.";
+
+      function showError(message) { error.textContent = message; error.hidden = false; }
+      function clearError() { error.textContent = ""; error.hidden = true; }
+      function note(message) { audioNote.textContent = message; audioNote.hidden = !message; }
+      function setTranscript(text) {
+        transcript.textContent = "";
+        const p = document.createElement("p");
+        p.textContent = text || "Your words will appear here as you speak or type.";
+        if (!text) p.className = "placeholder";
+        transcript.append(p);
+      }
+      function setListening(active) {
+        listening = active;
+        mic.classList.toggle("listening", active);
+        mic.setAttribute("aria-pressed", String(active));
+        mic.setAttribute("aria-label", active ? "Stop listening" : "Press to speak");
+        micLabel.textContent = active ? (activeSession?.mode === "space" ? "Release Space to finish" : "Tap to finish") : "Press to speak";
+        listeningIndicator.hidden = !active;
+        updateControls();
+      }
+      function updateControls() {
+        mic.disabled = busy || !!activeSession?.stopReason;
+        send.disabled = busy || listening;
+        language.disabled = busy || listening;
+        chips.forEach((chip) => { chip.disabled = busy || listening; });
+        replay.disabled = busy || !currentResponse?.message;
+      }
+      function setBusy(active) { busy = active; loading.hidden = !active; updateControls(); }
+      function releaseAudio() {
+        audio.pause();
+        audio.removeAttribute("src");
+        audio.load();
+        audio.hidden = true;
+        if (audioURL) URL.revokeObjectURL(audioURL);
+        audioURL = null;
+      }
+      function setAudio(blob) {
+        releaseAudio();
+        audioURL = URL.createObjectURL(blob);
+        audio.src = audioURL;
+        audio.hidden = false;
+      }
+      async function playAudio() {
+        try {
+          audio.currentTime = 0;
+          await audio.play();
+          note("");
+        } catch {
+          note(t("play"));
+        }
+      }
+      function decodeAudio(base64) {
+        const binary = atob(base64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        return new Blob([bytes], { type: "audio/mpeg" });
+      }
+      function price(value) {
+        return typeof value === "number" && Number.isFinite(value)
+          ? `₹${priceFormatter.format(value)}` : "—";
+      }
+      function renderComparison(data) {
+        rows.replaceChildren();
+        comparison.hidden = true;
+        if (data.status !== "ok" || !data.comparison) return;
+        const c = data.comparison;
+        $("comparison-context").textContent = `${c.commodity} · ${c.district} · ${c.records.length} mandi record${c.records.length === 1 ? "" : "s"}`;
+        const best = c.best_nearby_mandi;
+        const keys = ["market", "district", "state", "commodity", "variety", "min_price", "max_price", "modal_price", "arrival_date"];
+        const bestIndex = c.records.findIndex((record) => keys.every((key) => record[key] === best[key]));
+        for (const [index, record] of c.records.entries()) {
+          const tr = document.createElement("tr");
+          const marketCell = document.createElement("td");
+          const marketName = document.createElement("span");
+          marketName.className = "market-name";
+          marketName.textContent = record.market;
+          marketCell.append(marketName);
+          if (index === bestIndex) {
+            tr.className = "best";
+            const badge = document.createElement("span");
+            badge.className = "row-badge";
+            badge.textContent = "Best nearby mandi";
+            marketCell.append(badge);
+          }
+          tr.append(marketCell);
+          const values = [record.variety || "—", price(record.min_price), price(record.max_price), price(record.modal_price), price(record.modal_price_per_kg), record.arrival_date || "—"];
+          values.forEach((value, column) => {
+            const td = document.createElement("td");
+            if (column >= 1 && column <= 4) td.className = "num";
+            td.textContent = value;
+            tr.append(td);
+          });
+          rows.append(tr);
+        }
+        comparison.hidden = false;
+      }
+      async function submitQuery(text) {
+        const question = text.trim();
+        if (!question || busy) return;
+        queryVersion++;
+        clearError();
+        note("");
+        setTranscript(question);
+        input.value = question;
+        currentResponse = null;
+        replay.disabled = true;
+        releaseAudio();
+        comparison.hidden = true;
+        answer.textContent = "Finding the latest available prices…";
+        answer.classList.add("placeholder");
+        setBusy(true);
+        try {
+          const response = await fetch("/api/v1/query", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text: question, include_audio: true, language_hint: language.value })
+          });
+          if (!response.ok) throw new Error("request failed");
+          const data = await response.json();
+          currentResponse = data;
+          answer.textContent = data.message || t("unavailable");
+          answer.classList.remove("placeholder");
+          answer.lang = { hi: "hi", mr: "mr", en: "en" }[data.query?.reply_language] || "en";
+          renderComparison(data);
+          if (data.audio_base64) {
+            try {
+              setAudio(decodeAudio(data.audio_base64));
+              await playAudio();
+            } catch {
+              note(t("audioLoad"));
+            }
+          } else if (data.audio_error) {
+            note(data.audio_error || t("audioError"));
+          }
+        } catch {
+          answer.textContent = t("ask");
+          showError(t("connection"));
+        } finally {
+          setBusy(false);
+        }
+      }
+      $("query-form").addEventListener("submit", (event) => {
+        event.preventDefault();
+        submitQuery(input.value);
+      });
+      chips.forEach((chip) => chip.addEventListener("click", () => {
+        language.value = chip.dataset.language;
+        submitQuery(chip.dataset.query);
+      }));
+      function micEvent(kind, detail, rawEvent) {
+        const message = `recognition.${kind}: ${detail}`;
+        if (kind === "onerror") console.warn("[mic]", message, rawEvent);
+        else console.info("[mic]", message);
+        micEvents.hidden = false;
+        const line = document.createElement("p");
+        line.textContent = message;
+        micEvents.append(line);
+        while (micEvents.querySelectorAll("p").length > 5) micEvents.querySelector("p").remove();
+      }
+      function transcriptParts(...parts) { return parts.filter(Boolean).join(" ").trim(); }
+      function clearVoiceTimers(session) {
+        clearTimeout(session.silenceTimer);
+        clearTimeout(session.restartTimer);
+        clearTimeout(session.stopTimer);
+      }
+      function finishVoice(session) {
+        if (activeSession !== session) return;
+        clearVoiceTimers(session);
+        const text = transcriptParts(session.committed, session.currentFinal, session.partial);
+        const reason = session.stopReason;
+        activeSession = null;
+        setListening(false);
+        if (reason === "error") return;
+        if (text) submitQuery(text);
+        else showError(t("noSpeech"));
+      }
+      function stopVoice(reason) {
+        const session = activeSession;
+        if (!session || session.stopReason) return;
+        session.stopReason = reason;
+        clearTimeout(session.silenceTimer);
+        clearTimeout(session.restartTimer);
+        updateControls();
+        if (!session.running) { finishVoice(session); return; }
+        try {
+          session.recognition.stop();
+          // Some implementations never fire onend after stop(); don't leave the UI stuck.
+          session.stopTimer = setTimeout(() => finishVoice(session), 1000);
+        } catch {
+          finishVoice(session);
+        }
+      }
+      function armSilenceTimer(session) {
+        if (session.mode !== "tap" || !session.speechDetected || session.stopReason) return;
+        clearTimeout(session.silenceTimer);
+        session.silenceTimer = setTimeout(() => {
+          if (activeSession === session) stopVoice("silence");
+        }, SILENCE_MS);
+      }
+      function startEngine(session) {
+        if (activeSession !== session || session.stopReason) return;
+        const engine = new SpeechRecognition();
+        session.recognition = engine;
+        session.currentFinal = "";
+        engine.lang = language.value;
+        engine.interimResults = true;
+        engine.continuous = true;
+        engine.onspeechstart = () => {
+          if (activeSession !== session || session.recognition !== engine) return;
+          session.speechDetected = true;
+          session.speechActive = true;
+          clearTimeout(session.silenceTimer);
+        };
+        engine.onspeechend = () => {
+          if (activeSession !== session || session.recognition !== engine) return;
+          session.speechActive = false;
+          armSilenceTimer(session);
+        };
+        engine.onresult = (event) => {
+          if (activeSession !== session || session.recognition !== engine || session.stopReason === "error") return;
+          let interim = "";
+          let completed = "";
+          for (let i = 0; i < event.results.length; i++) {
+            const result = event.results[i];
+            if (result.isFinal) completed += result[0].transcript + " ";
+            else interim += result[0].transcript + " ";
+          }
+          session.currentFinal = completed.trim();
+          session.partial = interim.trim();
+          const heard = transcriptParts(session.committed, session.currentFinal, session.partial);
+          setTranscript(heard);
+          if ((completed.trim() || interim.trim()) && !session.stopReason) {
+            session.speechDetected = true;
+            // Results are the fallback when a browser doesn't provide speechend.
+            if (!session.speechActive) armSilenceTimer(session);
+          }
+        };
+        engine.onerror = (event) => {
+          const retry = event.error === "no-speech" && !session.stopReason;
+          micEvent("onerror", `${event.error || "unknown"}${retry ? " (retrying)" : ""}`, event);
+          if (activeSession !== session || session.recognition !== engine || session.stopReason) return;
+          if (retry) return; // Browser timeout before speech is not the end of a tap session.
+          session.stopReason = "error";
+          const denied = event.error === "not-allowed" || event.error === "service-not-allowed";
+          showError(denied
+            ? t("micBlocked")
+            : t("micStopped"));
+          finishVoice(session);
+        };
+        engine.onend = () => {
+          const reason = session.stopReason || "browser stopped (restarting)";
+          micEvent("onend", `${reason}; speech detected: ${session.speechDetected ? "yes" : "no"}`);
+          if (activeSession !== session || session.recognition !== engine) return;
+          session.running = false;
+          session.committed = transcriptParts(session.committed, session.currentFinal);
+          session.currentFinal = "";
+          if (session.stopReason) { finishVoice(session); return; }
+          if (session.speechActive) {
+            session.speechActive = false;
+            armSilenceTimer(session);
+          }
+          // Browsers can end recognition after ~1s even when the user has not stopped.
+          // Keep the logical session open; the silence timer is independent of the engine.
+          session.restartTimer = setTimeout(() => startEngine(session), 200);
+        };
+        try {
+          engine.start();
+          session.running = true;
+        } catch (err) {
+          micEvent("onerror", `start failed (${err.name || "unknown"})`, err);
+          session.stopReason = "error";
+          showError(t("micStart"));
+          finishVoice(session);
+        }
+      }
+      function startVoice(mode) {
+        if (!SpeechRecognition) {
+          showError(t("unsupported"));
+          input.focus();
+          return;
+        }
+        if (busy || activeSession) return;
+        clearError();
+        const session = {
+          mode, recognition: null, running: false, stopReason: null,
+          speechDetected: false, speechActive: false, committed: "", currentFinal: "", partial: "",
+          silenceTimer: null, restartTimer: null, stopTimer: null
+        };
+        activeSession = session;
+        setListening(true);
+        setTranscript("");
+        startEngine(session);
+      }
+      mic.addEventListener("click", (event) => {
+        if (suppressSpaceClick && event.detail === 0) return;
+        if (activeSession) stopVoice("tap");
+        else startVoice("tap");
+      });
+      function isEditingOrOtherButton(target) {
+        return target instanceof Element && !!target.closest("input, textarea, select, [contenteditable], button:not(#mic)");
+      }
+      document.addEventListener("keydown", (event) => {
+        if (event.code !== "Space" || event.repeat || event.altKey || event.ctrlKey || event.metaKey || isEditingOrOtherButton(event.target)) return;
+        if (busy || activeSession) return;
+        event.preventDefault();
+        spaceHeld = true;
+        suppressSpaceClick = true;
+        startVoice("space");
+      });
+      document.addEventListener("keyup", (event) => {
+        if (event.code !== "Space" || !spaceHeld) return;
+        event.preventDefault();
+        spaceHeld = false;
+        if (activeSession?.mode === "space") stopVoice("space");
+        setTimeout(() => { suppressSpaceClick = false; }, 0);
+      });
+      window.addEventListener("blur", () => {
+        if (!spaceHeld) return;
+        spaceHeld = false;
+        if (activeSession?.mode === "space") stopVoice("space");
+        suppressSpaceClick = false;
+      });
+      replay.addEventListener("click", async () => {
+        if (!currentResponse?.message || busy || replay.disabled) return;
+        clearError();
+        if (!audio.hidden) { await playAudio(); return; }
+        const version = queryVersion;
+        replay.disabled = true;
+        note(t("preparing"));
+        try {
+          const response = await fetch("/api/v1/tts", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text: currentResponse.message, language: currentResponse.query?.reply_language || "en" })
+          });
+          if (!response.ok) throw new Error("speech unavailable");
+          const blob = await response.blob();
+          if (version !== queryVersion) return;
+          setAudio(blob);
+          await playAudio();
+        } catch {
+          if (version === queryVersion) note(t("replayError"));
+        } finally {
+          updateControls();
+        }
+      });
+      window.addEventListener("pagehide", releaseAudio);
+    })();
+  </script>
+</body>
+</html>

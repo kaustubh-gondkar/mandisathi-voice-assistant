@@ -19,6 +19,14 @@ class TTSGenerationError(Exception):
     """Speech could not be synthesized; callers may still return the text."""
 
 
+class LocalizedTTSError(TTSGenerationError):
+    """Replay failure with the selected audio language."""
+
+    def __init__(self, language: VoiceLanguage) -> None:
+        super().__init__("Speech synthesis failed")
+        self.language = language
+
+
 class TTSService:
     def __init__(self, communicate_factory: Callable[..., Any] | None = None) -> None:
         self.communicate_factory = communicate_factory or edge_tts.Communicate

@@ -9,7 +9,7 @@ from app.models.schemas import QueryRequest, QueryResponse, TTSRequest
 from app.services.agmarknet import AgmarknetClient
 from app.services.llm import LLMService
 from app.services.query import QueryService
-from app.services.tts import TTSService
+from app.services.tts import LocalizedTTSError, TTSGenerationError, TTSService
 
 
 router = APIRouter()
@@ -44,12 +44,15 @@ async def health(agmarknet: Annotated[AgmarknetClient, Depends(get_agmarknet)]) 
 async def query(
     body: QueryRequest, service: Annotated[QueryService, Depends(get_query_service)]
 ) -> QueryResponse:
-    return await service.run(body.text, body.include_audio)
+    return await service.run(body.text, body.include_audio, body.language_hint)
 
 
 @router.post("/api/v1/tts")
 async def tts(
     body: TTSRequest, service: Annotated[TTSService, Depends(get_tts)]
 ) -> StreamingResponse:
-    audio = await service.synthesize(body.text, body.language)
+    try:
+        audio = await service.synthesize(body.text, body.language)
+    except TTSGenerationError as exc:
+        raise LocalizedTTSError(body.language) from exc
     return StreamingResponse(iter([audio]), media_type="audio/mpeg")

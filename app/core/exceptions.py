@@ -7,3 +7,11 @@ class MandiAssistantError(Exception):
 
 class AgmarknetError(MandiAssistantError):
     """Agmarknet returned an invalid response or could not be reached."""
+
+
+class QueryAgmarknetError(AgmarknetError):
+    """A market failure with the already-selected reply language."""
+
+    def __init__(self, reason: str, language: str) -> None:
+        super().__init__(reason)
+        self.language = language
