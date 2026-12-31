@@ -6,52 +6,47 @@ from openai import AsyncOpenAI
 
 from app.core.config import Settings
 from app.core.exceptions import LLMServiceError
-from app.models.schemas import MandiComparison, ParsedQuery
-from app.services.normalizer import district_is_mentioned, normalize_district
+from app.models.schemas import MandiComparison, MandiRecord, ParsedQuery
+from app.services.normalizer import (
+    district_from_text,
+    district_is_mentioned,
+    is_maharashtra_district,
+    normalize_district,
+    normalize_state,
+)
 
 
 _INTENT_INSTRUCTIONS = """Extract a mandi price request into a JSON object with exactly these keys:
 commodity_raw, commodity, district, market_hint, state, reply_language, needs_clarification.
 Keep commodity_raw in the user's own words (e.g. कांद्याचा); commodity must be the
 canonical Agmarknet English label (e.g. Onion, Potato, Tomato, Soyabean).
-District and state must always use canonical English Agmarknet spellings, including
-नाशिक → Nashik and महाराष्ट्र → Maharashtra. Use the district name (not a market
-name) for district; put a named mandi in market_hint. Use null for any missing
-commodity, district, market hint or state. Do not invent a missing commodity or
-district. Default state to Maharashtra for Maharashtra districts when no other state
-is specified. Set needs_clarification to true when commodity or district is missing,
-otherwise false. Set reply_language to hi for Hindi/Hinglish (including Latin-script
-Hinglish), mr for Marathi, or en for English. Return JSON only."""
+Always translate district and state names to standard English Agmarknet spellings,
+even when the user speaks Hindi or Marathi in Devanagari. Examples: अहिल्यानगर,
+अहल्यानगर, अहमदनगर → Ahilyanagar; ठाणे → Thane; नाशिक → Nashik; पुणे → Pune;
+महाराष्ट्र → Maharashtra. Apply this to all 36 Maharashtra districts and their
+historical/local spellings. Use the district name (not a market name) for district;
+put a named mandi in market_hint. Use null for any missing commodity, district, market
+hint or state. Do not invent a missing commodity or district. Always set state to
+Maharashtra for a Maharashtra district. Set needs_clarification to true when commodity
+or district is missing, otherwise false. Set reply_language to hi for Hindi/Hinglish
+(including Latin-script Hinglish), mr for Marathi, or en for English. Return JSON only."""
 
 _LANGUAGE_NAMES = {"hi": "Hindi (hi, Devanagari)", "mr": "Marathi (mr, Devanagari)", "en": "English (en)"}
 
-_REPLY_INSTRUCTIONS = """Write a warm, concise spoken reply of 2–3 sentences in {language}.
-The response language is mandatory: write ALL explanatory sentences in {language},
-including when the MandiComparison JSON contains English names and keys. Never switch
-to English narration for hi or mr; only proper market names and numeric prices may
-remain in their original form. Do not translate the price data or market names.
-Your only price data is the MandiComparison JSON in the user message. The selected
-mandi is requested_mandi if present, otherwise best_nearby_mandi. Quote the selected
-mandi's modal_price in rupees per quintal and modal_price_per_kg in rupees per kg,
-using those exact precomputed numbers. Mention its arrival_date, and name the
-highest-paying mandi in the district from best_nearby_mandi.market. If the selected
-mandi differs from the best, do not describe its rate as the best mandi's rate.
-Never calculate, convert, round, sort or infer prices; never invent missing facts.
-Return plain spoken text only: no markdown, bullets, asterisks or emojis."""
+_REPLY_INSTRUCTIONS = """Write strictly 1–2 short, natural sentences under 35 words total in {language}.
+Use simple everyday spoken words; avoid formal or bookish wording, introductions,
+explanations, and unnecessary details. Write all narration in {language}; preserve
+proper market names and exact precomputed numbers. Use only the MandiComparison JSON.
+The selected mandi is requested_mandi when present, otherwise best_nearby_mandi. Check
+price_unit before speaking: when it is per_unit_or_bunch, say the raw modal_price as a
+per-bunch/unit price (Hindi/Marathi: रुपये प्रति गड्डी/नग); never say per quintal or per kg.
+Otherwise, say modal_price per quintal and modal_price_per_kg per kg using those exact
+numbers. Then name best_nearby_mandi.market as the best nearby mandi and state its raw
+modal_price with the unit indicated by its own price_unit. If selected and best are the
+same mandi, name it once and do not repeat its rate. Do not mention dates, min/max prices,
+variety, or other details. Never calculate, convert, round, sort, infer prices, or invent
+facts. Return plain spoken text only: no markdown, bullets, asterisks, or emojis."""
 
-# Default state only for identifiable Maharashtra districts, not arbitrary locations.
-_KNOWN_MH_DISTRICTS = frozenset(
-    {
-        "Ahmednagar", "Ahilyanagar", "Akola", "Amravati", "Aurangabad",
-        "Beed", "Bhandara",
-        "Buldhana", "Chandrapur", "Chhatrapati Sambhajinagar", "Dharashiv",
-        "Dhule", "Gadchiroli", "Gondia", "Hingoli", "Jalgaon", "Jalna",
-        "Kolhapur", "Latur", "Mumbai", "Mumbai City", "Mumbai Suburban",
-        "Nagpur", "Nanded", "Nandurbar", "Nashik", "Osmanabad", "Palghar",
-        "Parbhani", "Pune", "Raigad", "Ratnagiri", "Sangli", "Satara",
-        "Sindhudurg", "Solapur", "Thane", "Wardha", "Washim", "Yavatmal",
-    }
-)
 _MARKDOWN_BULLET = re.compile(r"(?m)^\s*(?:[-•]|\d+[.)])\s")
 _EMOJI = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]")
 _DEVANAGARI = re.compile(r"[\u0900-\u097f]")
@@ -59,6 +54,12 @@ _MARATHI = re.compile(r"मध्ये|काय|आहे|कांद[ा्�
 _HINDI = re.compile(r"\b(?:mein|mai|kya|hai|ka|ki|ke|bhav|pyaaz|pyaz|aloo|aaj)\b|में|क्या|है|प्याज|प्याज़|आलू", re.I)
 _ENGLISH = re.compile(r"\b(?:what is|how much|price of|prices in|tell me the price)\b", re.I)
 _ENGLISH_NARRATION = re.compile(r"\b(?:is|are|was|were|the|rupees|per|price|today|highest)\b", re.I)
+_SENTENCE_BOUNDARY = re.compile(r"(?<=[!?।॥])\s+|(?<=\.)\s+(?=[A-Z\u0900-\u097f])")
+
+
+def _is_concise_reply(text: str) -> bool:
+    sentences = [part for part in _SENTENCE_BOUNDARY.split(text.strip()) if part.strip()]
+    return len(text.split()) < 35 and 1 <= len(sentences) <= 2
 
 
 def select_language(text: str, extracted: str, language_hint: str | None = None) -> str:
@@ -72,16 +73,57 @@ def select_language(text: str, extracted: str, language_hint: str | None = None)
     return language_hint[:2] if language_hint else extracted
 
 
+def _spoken_number(value: float | None) -> str:
+    if value is None:
+        return ""
+    return str(int(value)) if value.is_integer() else str(value)
+
+
+def _spoken_rate(record: MandiRecord, language: str) -> str:
+    modal = _spoken_number(record.modal_price)
+    if record.price_unit == "per_unit_or_bunch":
+        if language == "en":
+            return f"{modal} rupees per bunch/unit"
+        return f"{modal} रुपये प्रति गड्डी/नग"
+    per_kg = _spoken_number(record.modal_price_per_kg)
+    if language == "hi":
+        return f"{modal} रुपये क्विंटल, यानी {per_kg} रुपये किलो"
+    if language == "mr":
+        return f"{modal} रुपये क्विंटल, म्हणजे {per_kg} रुपये किलो"
+    return f"{modal} rupees per quintal, or {per_kg} rupees per kg"
+
+
 def _spoken_fallback(query: ParsedQuery, comparison: MandiComparison) -> str:
-    """Keep an English-only model response from becoming non-English TTS."""
+    """Keep fallback TTS localized, concise, and faithful to the price unit."""
     selected = comparison.requested_mandi or comparison.best_nearby_mandi
-    date = f"{selected.arrival_date} " if selected.arrival_date else ""
-    best = comparison.best_nearby_mandi.market
+    best = comparison.best_nearby_mandi
+    selected_rate = _spoken_rate(selected, query.reply_language)
+    best_rate = _spoken_rate(best, query.reply_language)
+    same_best = (
+        selected.market == best.market
+        and selected.modal_price == best.modal_price
+        and selected.price_unit == best.price_unit
+    )
     if query.reply_language == "hi":
-        return (f"{date}{selected.market} में भाव {selected.modal_price} रुपये प्रति क्विंटल और "
-                f"{selected.modal_price_per_kg} रुपये प्रति किलो है। ज़िले में सबसे ज़्यादा भाव {best} में है।")
-    return (f"{date}{selected.market} येथे भाव {selected.modal_price} रुपये प्रति क्विंटल आणि "
-            f"{selected.modal_price_per_kg} रुपये प्रति किलो आहे. जिल्ह्यात सर्वाधिक भाव {best} येथे आहे.")
+        if same_best:
+            return f"आज {selected.market} मंडी में सबसे अच्छा भाव {selected_rate} है।"
+        return (
+            f"आज {selected.market} मंडी में भाव {selected_rate} है। सबसे अच्छा भाव "
+            f"{best.market} मंडी में {best_rate} मिल रहा है।"
+        )
+    if query.reply_language == "en":
+        if same_best:
+            return f"Best rate is {selected_rate} at {selected.market}."
+        return (
+            f"At {selected.market}, the rate is {selected_rate}. Best rate is "
+            f"{best_rate} at {best.market}."
+        )
+    if same_best:
+        return f"आज {selected.market} मंडीत सगळ्यात चांगला भाव {selected_rate} आहे."
+    return (
+        f"आज {selected.market} मंडीत भाव {selected_rate} आहे. सर्वात चांगला भाव "
+        f"{best.market} मंडीत {best_rate} मिळतो."
+    )
 
 
 class LLMService:
@@ -118,8 +160,34 @@ class LLMService:
 
         query = ParsedQuery.model_validate_json(content)
         query.reply_language = select_language(user_text, query.reply_language, language_hint)
-        if query.district and not district_is_mentioned(user_text, query.district):
-            # Do not use a location the model inferred but the farmer did not say.
+
+        district = query.district
+        market_hint = query.market_hint
+        if district and not district_is_mentioned(user_text, district):
+            # Discard an inferred location; recover only a district actually spoken.
+            district = district_from_text(user_text)
+            market_hint = None
+        elif not district or _DEVANAGARI.search(district):
+            district = district_from_text(user_text) or district
+
+        if district:
+            district = normalize_district(district)
+            if not district_is_mentioned(user_text, district):
+                district = None
+
+        if district:
+            state = normalize_state(query.state) if query.state else None
+            if is_maharashtra_district(district):
+                state = "Maharashtra"
+            query = query.model_copy(
+                update={
+                    "district": district,
+                    "state": state,
+                    "market_hint": market_hint,
+                    "needs_clarification": not bool(query.commodity_raw),
+                }
+            )
+        else:
             query = query.model_copy(
                 update={
                     "district": None,
@@ -128,12 +196,6 @@ class LLMService:
                     "needs_clarification": True,
                 }
             )
-        if query.district:
-            district = normalize_district(query.district)
-            state = query.state or (
-                "Maharashtra" if district in _KNOWN_MH_DISTRICTS else None
-            )
-            query = query.model_copy(update={"district": district, "state": state})
         return query
 
     async def compose_voice_reply(
@@ -163,9 +225,13 @@ class LLMService:
                 or any(mark in reply for mark in ("*", "`", "#"))
             ):
                 raise ValueError("OpenRouter returned non-spoken formatting")
-            if query.reply_language == "en" or (
+            localized = query.reply_language == "en" or (
                 _DEVANAGARI.search(reply) and not _ENGLISH_NARRATION.search(reply)
-            ):
+            )
+            if localized and _is_concise_reply(reply):
                 return reply
-            instructions += f"\nYour previous reply was in English. Rewrite entirely in {language}."
+            if not localized:
+                instructions += f"\nYour previous reply was in English. Rewrite entirely in {language}."
+            else:
+                instructions += "\nYour previous reply was too long or had too many sentences. Rewrite in 1–2 sentences under 35 words."
         return _spoken_fallback(query, comparison)

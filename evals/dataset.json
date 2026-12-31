@@ -1,0 +1,77 @@
+[
+  {
+    "id": "hinglish-nashik-onion",
+    "input": "Aaj Nashik mein pyaaz ka bhav kya hai?",
+    "expected": {"commodity": "Onion", "district": "Nashik", "reply_language": "hi"}
+  },
+  {
+    "id": "hinglish-thane-potato",
+    "input": "Thane mein aloo ka rate batao",
+    "expected": {"commodity": "Potato", "district": "Thane", "reply_language": "hi"}
+  },
+  {
+    "id": "hindi-stt-thane-onion",
+    "input": "थाने में प्याज का आज का भाव क्या है?",
+    "expected": {"commodity": "Onion", "district": "Thane", "reply_language": "hi"}
+  },
+  {
+    "id": "marathi-inflected-onion",
+    "input": "नाशिकमध्ये कांद्याचा भाव काय आहे?",
+    "expected": {"commodity": "Onion", "district": "Nashik", "reply_language": "mr"}
+  },
+  {
+    "id": "marathi-inflected-spinach",
+    "input": "पुण्यात पालकाचा आजचा बाजारभाव किती?",
+    "expected": {"commodity": "Spinach", "district": "Pune", "reply_language": "mr"}
+  },
+  {
+    "id": "marathi-inflected-tomato",
+    "input": "नाशिकमध्ये टोमॅटोचा भाव सांगा",
+    "expected": {"commodity": "Tomato", "district": "Nashik", "reply_language": "mr"}
+  },
+  {
+    "id": "marathi-ahilyanagar-soyabean",
+    "input": "अहल्यानगरमध्ये सोयाबीनचे दर काय आहेत?",
+    "expected": {"commodity": "Soyabean", "district": "Ahilyanagar", "reply_language": "mr"}
+  },
+  {
+    "id": "english-nashik-onion",
+    "input": "What is the onion price in Nashik?",
+    "expected": {"commodity": "Onion", "district": "Nashik", "reply_language": "en"}
+  },
+  {
+    "id": "english-pune-wheat",
+    "input": "Tell me the wheat rate in Pune district.",
+    "expected": {"commodity": "Wheat", "district": "Pune", "reply_language": "en"}
+  },
+  {
+    "id": "english-thane-spinach",
+    "input": "How much is spinach in Thane today?",
+    "expected": {"commodity": "Spinach", "district": "Thane", "reply_language": "en"}
+  },
+  {
+    "id": "missing-city-hinglish-onion",
+    "input": "Aaj pyaaz ka bhav kya hai?",
+    "expected": {"commodity": "Onion", "district": null, "reply_language": "hi"}
+  },
+  {
+    "id": "missing-city-marathi-onion",
+    "input": "कांद्याचा आजचा भाव काय आहे?",
+    "expected": {"commodity": "Onion", "district": null, "reply_language": "mr"}
+  },
+  {
+    "id": "missing-city-english-potato",
+    "input": "What is today's potato price?",
+    "expected": {"commodity": "Potato", "district": null, "reply_language": "en"}
+  },
+  {
+    "id": "unavailable-avocado",
+    "input": "What is the avocado price in Nashik?",
+    "expected": {"commodity": "Avocado", "district": "Nashik", "reply_language": "en"}
+  },
+  {
+    "id": "unavailable-hinglish-dragon-fruit",
+    "input": "Nashik mein dragon fruit ka bhav batao",
+    "expected": {"commodity": "Dragon Fruit", "district": "Nashik", "reply_language": "hi"}
+  }
+]

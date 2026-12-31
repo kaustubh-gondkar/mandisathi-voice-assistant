@@ -72,7 +72,14 @@ class MandiRecord(BaseModel):
 
     @computed_field
     @property
-    def modal_price_per_kg(self) -> float:
+    def price_unit(self) -> Literal["per_quintal", "per_unit_or_bunch"]:
+        return "per_unit_or_bunch" if self.modal_price < 100 else "per_quintal"
+
+    @computed_field
+    @property
+    def modal_price_per_kg(self) -> float | None:
+        if self.modal_price < 100:
+            return None
         return self.modal_price / 100
 
 
@@ -86,8 +93,9 @@ class MandiComparison(BaseModel):
     best_nearby_mandi: MandiRecord
     min_price: float  # ₹/quintal at the selected mandi
     max_price: float  # ₹/quintal at the selected mandi
-    modal_price: float  # ₹/quintal at the selected mandi
-    modal_price_per_kg: float  # modal_price / 100
+    modal_price: float
+    price_unit: Literal["per_quintal", "per_unit_or_bunch"]
+    modal_price_per_kg: float | None
 
 
 class QueryRequest(BaseModel):

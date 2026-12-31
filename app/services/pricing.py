@@ -65,6 +65,7 @@ def compare_prices(query: ParsedQuery, records: Iterable[MandiRecord]) -> QueryR
         min_price=selected.min_price,
         max_price=selected.max_price,
         modal_price=selected.modal_price,
-        modal_price_per_kg=selected.modal_price / 100,
+        price_unit=selected.price_unit,
+        modal_price_per_kg=selected.modal_price_per_kg,
     )
     return QueryResponse(status="ok", query=query, comparison=comparison)

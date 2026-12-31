@@ -179,6 +179,44 @@ async def test_extracted_district_must_be_present_in_user_query(
     assert query.needs_clarification is True
 
 
+@pytest.mark.parametrize(
+    ("text", "commodity_raw", "model_district", "canonical_district", "language", "commodity"),
+    [
+        ("आज अहल्यानगर में प्याज का भाव क्या है", "प्याज", None, "Ahilyanagar", "hi", "Onion"),
+        ("आज अहिल्यानगर मंडई मध्ये पालकाचा भाव काय आहे", "पालकाचा", "अहिल्यानगर", "Ahilyanagar", "mr", "Spinach"),
+        ("आज ठाणे मंडई मध्ये भेंडीचा भाव काय आहे", "भेंडीचा", None, "Thane", "mr", "Bhindi(Ladies Finger)"),
+    ],
+)
+async def test_raw_text_recovers_maharashtra_district_and_commodity(
+    service: LLMService,
+    client: MagicMock,
+    text: str,
+    commodity_raw: str,
+    model_district: str | None,
+    canonical_district: str,
+    language: str,
+    commodity: str,
+) -> None:
+    respond(client, json.dumps({
+        "commodity_raw": commodity_raw,
+        "district": model_district,
+        "market_hint": None,
+        "state": None,
+        "reply_language": language,
+        "needs_clarification": True,
+    }, ensure_ascii=False))
+
+    query = await service.extract_intent(text)
+
+    assert query.district == canonical_district
+    assert query.state == "Maharashtra"
+    assert query.commodity == commodity
+    assert query.needs_clarification is False
+    prompt = client.chat.completions.create.await_args.kwargs["messages"][0]["content"]
+    assert "standard English Agmarknet spellings" in prompt
+    assert "अहमदनगर → Ahilyanagar" in prompt
+
+
 def test_client_uses_openrouter_settings() -> None:
     settings = Settings(
         _env_file=None,
@@ -212,9 +250,8 @@ async def test_voice_reply_uses_only_computed_comparison(
     service: LLMService, client: MagicMock, comparison: MandiComparison
 ) -> None:
     text = (
-        "नाशिक के एपीएमसी कलवण में 29/12/2026 को प्याज़ का भाव "
-        "1501 रुपये प्रति क्विंटल, यानी 15.01 रुपये प्रति किलो है। "
-        "ज़िले में सबसे ज़्यादा भाव एपीएमसी देवला मंडी में है।"
+        "आज Nashik में प्याज़ का भाव 1501 रुपये क्विंटल, यानी 15.01 रुपये किलो है। "
+        "सबसे अच्छा भाव APMC Devala मंडी में 1800 रुपये क्विंटल मिल रहा है।"
     )
     respond(client, text)
     query = ParsedQuery(
@@ -231,8 +268,9 @@ async def test_voice_reply_uses_only_computed_comparison(
     assert "pyaaz" not in kwargs["messages"][-1]["content"]
     system = kwargs["messages"][0]["content"]
     for required in (
-        "hi", "modal_price_per_kg", "arrival_date", "best_nearby_mandi",
-        "2–3", "no markdown", "Never calculate",
+        "hi", "modal_price_per_kg", "best_nearby_mandi", "1–2",
+        "35 words", "simple everyday spoken", "per_unit_or_bunch",
+        "no markdown", "Never calculate",
     ):
         assert required.lower() in system.lower()
     assert comparison.requested_mandi.market == "APMC Kalvan"
@@ -250,15 +288,40 @@ async def test_marathi_voice_reply_for_best_mandi(
     assert result.comparison.modal_price == 1800
     assert result.comparison.modal_price_per_kg == 18
     text = (
-        "२९/१२/२०२६ रोजी नाशिक जिल्ह्यात एपीएमसी देवळा मंडीत कांद्याचा भाव "
-        "१८०० रुपये प्रति क्विंटल आणि १८ रुपये प्रति किलो होता। "
-        "जिल्ह्यात सर्वाधिक भाव याच मंडीत मिळाला।"
+        "नाशिकमध्ये कांद्याचा भाव १८०० रुपये क्विंटल, म्हणजे १८ रुपये किलो आहे. "
+        "सर्वात चांगला भाव APMC Devala मंडीत १८०० रुपये क्विंटल मिळतो."
     )
     respond(client, text)
     assert await service.compose_voice_reply(query, result.comparison) == text
     kwargs = client.chat.completions.create.await_args.kwargs
     assert "mr" in kwargs["messages"][0]["content"]
     assert json.loads(kwargs["messages"][-1]["content"])["modal_price_per_kg"] == 18
+
+
+async def test_spinach_modal_seven_is_spoken_per_bunch_without_conversion(
+    service: LLMService, client: MagicMock
+) -> None:
+    spinach = MandiRecord(
+        market="APMC Nashik", district="Nashik", state="Maharashtra",
+        commodity="Spinach", variety="Local", min_price=5, max_price=10,
+        modal_price=7, arrival_date="30/12/2026",
+    )
+    query = ParsedQuery(district="Nashik", commodity_raw="पालकाचा", reply_language="hi")
+    result = compare_prices(query, [spinach])
+    assert result.comparison is not None
+    respond(client, "Spinach is 0.07 rupees per kg.")
+
+    reply = await service.compose_voice_reply(query, result.comparison)
+
+    assert "7 रुपये प्रति गड्डी/नग" in reply
+    assert "0.07" not in reply
+    assert "किलो" not in reply
+    assert client.chat.completions.create.await_count == 2
+    first_prompt = client.chat.completions.create.await_args_list[0].kwargs["messages"][0]["content"]
+    assert "per_unit_or_bunch" in first_prompt
+    payload = json.loads(client.chat.completions.create.await_args_list[0].kwargs["messages"][-1]["content"])
+    assert payload["price_unit"] == "per_unit_or_bunch"
+    assert payload["modal_price_per_kg"] is None
 
 
 @pytest.mark.parametrize("text,raw,language_hint,expected", [
@@ -283,7 +346,35 @@ async def test_language_selection_and_canonical_extraction(
     assert query.district == "Nashik" and query.state == "Maharashtra"
     assert query.reply_language == expected
     assert query.model_dump()["commodity"] == canonical
-    assert "canonical Agmarknet English" in client.chat.completions.create.await_args.kwargs["messages"][0]["content"]
+    assert "standard English Agmarknet spellings" in client.chat.completions.create.await_args.kwargs["messages"][0]["content"]
+
+
+async def test_overlong_voice_reply_retries_then_uses_concise_fallback(
+    service: LLMService, client: MagicMock, comparison: MandiComparison,
+) -> None:
+    respond(client, "आज नाशिक में प्याज़ का भाव 1501 रुपये है। " + "यह मंडी का भाव है। " * 12)
+    query = ParsedQuery(district="Nashik", commodity_raw="pyaaz", reply_language="hi")
+
+    reply = await service.compose_voice_reply(query, comparison)
+
+    assert len(reply.split()) < 35
+    assert reply.count("।") <= 2
+    assert client.chat.completions.create.await_count == 2
+    retry_prompt = client.chat.completions.create.await_args.kwargs["messages"][0]["content"]
+    assert "too long or had too many sentences" in retry_prompt
+
+
+async def test_overlong_english_fallback_stays_in_english(
+    service: LLMService, client: MagicMock, comparison: MandiComparison,
+) -> None:
+    respond(client, "The onion price is 1501 rupees per quintal today. " * 8)
+    query = ParsedQuery(district="Nashik", commodity_raw="onion", reply_language="en")
+
+    reply = await service.compose_voice_reply(query, comparison)
+
+    assert len(reply.split()) < 35
+    assert "rupees per quintal" in reply
+    assert not any(0x0900 <= ord(char) <= 0x097F for char in reply)
 
 
 async def test_english_model_reply_is_retried_then_localized(
@@ -292,12 +383,12 @@ async def test_english_model_reply_is_retried_then_localized(
     respond(client, "Onion is 1501 rupees per quintal in Kalvan.")
     query = ParsedQuery(district="Nashik", commodity_raw="pyaaz", reply_language="hi")
     reply = await service.compose_voice_reply(query, comparison)
-    assert "रुपये प्रति क्विंटल" in reply
+    assert "रुपये क्विंटल" in reply
     assert "15.01" in reply
     assert client.chat.completions.create.await_count == 2
     prompt = client.chat.completions.create.await_args.kwargs["messages"][0]["content"]
     assert "Rewrite entirely in Hindi" in prompt
-    assert "English names and keys" in prompt
+    assert "proper market" in prompt
 
 
 async def test_wrong_language_reply_retried_into_hindi(
@@ -317,7 +408,7 @@ async def test_mixed_english_and_devanagari_is_not_accepted(
     respond(client, "Onion price is 1501 rupees per quintal. धन्यवाद।")
     query = ParsedQuery(district="Nashik", commodity_raw="pyaaz", reply_language="hi")
     reply = await service.compose_voice_reply(query, comparison)
-    assert "रुपये प्रति क्विंटल" in reply
+    assert "रुपये क्विंटल" in reply
     assert "Onion price" not in reply
 
 

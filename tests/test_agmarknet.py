@@ -133,6 +133,29 @@ async def test_fallback_matches_inconsistent_commodity_names(
 
 
 @respx.mock
+async def test_district_fallback_matches_casefolded_bhindi_token(onion_payload: dict) -> None:
+    requests: list[httpx.Request] = []
+    district_row = {**onion_payload["records"][0], "commodity": "BHINDI"}
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if "filters[commodity]" in request.url.params:
+            return httpx.Response(200, json={"records": []})
+        return httpx.Response(200, json={"records": [district_row]})
+
+    respx.get(URL).mock(side_effect=respond)
+    async with httpx.AsyncClient() as http_client:
+        rows = await AgmarknetClient(http_client, settings()).fetch_records(
+            "Nashik", "भेंडीचा"
+        )
+
+    assert requests[0].url.params["filters[commodity]"] == "Bhindi(Ladies Finger)"
+    assert "filters[commodity]" not in requests[1].url.params
+    assert len(rows) == 1
+    assert rows[0].commodity == "Bhindi(Ladies Finger)"
+
+
+@respx.mock
 async def test_district_fallback_paginates_past_200_rows(onion_payload: dict) -> None:
     base = onion_payload["records"][0]
     rows = [

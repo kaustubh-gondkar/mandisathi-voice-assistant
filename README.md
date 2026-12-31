@@ -83,10 +83,14 @@ curl -X POST http://127.0.0.1:8000/api/v1/tts \
   --output reply.mp3
 ```
 
-## Tests
+## Testing & Evals
 
-Run the complete offline suite:
-
+Run offline unit and API tests (mocked, no live API calls):
 ```bash
 pytest -v
+```
+
+Run live LLM evals against OpenRouter (uses `OPENROUTER_API_KEY` from `.env`):
+```bash
+python -m evals.run_evals
 ```
